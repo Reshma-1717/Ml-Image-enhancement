@@ -2,70 +2,60 @@
 """
 Main entry point of the Image Enhancement Application.
 
-This module:
-1. Creates the FastAPI application.
-2. Manages application startup and shutdown.
-3. Connects to MongoDB.
-4. Creates database indexes.
-5. Configures CORS.
-6. Registers authentication and user API routes.
-7. Provides root and health-check endpoints.
+Responsibilities:
+1. Create and configure the FastAPI application.
+2. Connect to MongoDB and create database indexes at startup.
+3. Prepare local storage directories.
+4. Configure Cross-Origin Resource Sharing (CORS).
+5. Register authentication, user, and image API routes.
+6. Serve the frontend application and its static assets.
+7. Provide root and health-check endpoints.
 """
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.core.config import settings
-
+from app.core.config import settings, ensure_directories
 from app.core.database import (
     connect_to_mongodb,
     create_database_indexes,
     close_mongodb_connection,
 )
-
 from app.api.auth import router as auth_router
 from app.api.users import router as users_router
+from app.api.images import router as images_router
 
 
-# ------------------------------------------------------------------
-# APPLICATION LIFECYCLE
-# ------------------------------------------------------------------
+# Resolve paths from this file rather than relying on the terminal's
+# current working directory. This keeps frontend serving reliable.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+FRONTEND_DIR = PROJECT_ROOT / "frontend"
+FRONTEND_INDEX = FRONTEND_DIR / "index.html"
+FRONTEND_STATIC_DIR = FRONTEND_DIR / "static"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
-    Manage resources during application startup and shutdown.
+    Manage resources used during the application's lifetime.
 
-    Startup:
-        Connect to MongoDB and create required indexes.
-
-    Shutdown:
-        Close the MongoDB connection.
-
-    The try/finally block ensures cleanup is attempted even if
-    startup or application execution raises an exception.
+    The database connection is opened before requests are accepted and
+    closed when the application shuts down.
     """
+    ensure_directories()
 
     try:
-        # Establish the asynchronous MongoDB connection.
         await connect_to_mongodb()
-
-        # Create indexes needed for user and session operations.
         await create_database_indexes()
-
-        # FastAPI starts accepting requests after this point.
         yield
-
     finally:
-        # Release database resources when the application stops.
         await close_mongodb_connection()
 
-
-# ------------------------------------------------------------------
-# FASTAPI APPLICATION INITIALIZATION
-# ------------------------------------------------------------------
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -74,15 +64,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-
-# ------------------------------------------------------------------
-# CORS CONFIGURATION
-# ------------------------------------------------------------------
-
-# CORS allows the frontend to communicate with the backend
-# when they run on different origins or development ports.
-#
-# Configure allowed frontend URLs in the backend .env file.
+# Allow the configured frontend origins to communicate with the API.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -95,49 +77,36 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-# ------------------------------------------------------------------
-# API ROUTER REGISTRATION
-# ------------------------------------------------------------------
-
-# Authentication endpoints:
-# POST /api/v1/auth/register
-# POST /api/v1/auth/login
-# POST /api/v1/auth/google
-# POST /api/v1/auth/refresh
-# POST /api/v1/auth/logout
+# Register API routes before mounting the frontend.
 app.include_router(auth_router)
-
-# User endpoints:
-# GET /api/v1/users/me
-# GET /api/v1/users/admin-check
 app.include_router(users_router)
+app.include_router(images_router)
 
+# Serve CSS, JavaScript, and other frontend assets from /static.
+if FRONTEND_STATIC_DIR.is_dir():
+    app.mount(
+        "/static",
+        StaticFiles(directory=str(FRONTEND_STATIC_DIR)),
+        name="static",
+    )
 
-# ------------------------------------------------------------------
-# GENERAL APPLICATION ENDPOINTS
-# ------------------------------------------------------------------
 
 @app.get("/", tags=["General"])
 async def root():
-    """Return basic information confirming that the API is running."""
+    """Serve the frontend homepage when the frontend files are available."""
+    if FRONTEND_INDEX.is_file():
+        return FileResponse(FRONTEND_INDEX)
 
     return {
         "message": "Image Enhancement API is running",
         "environment": settings.APP_ENV,
+        "frontend": "Frontend index.html was not found.",
     }
 
 
 @app.get("/health", tags=["General"])
 async def health_check():
-    """
-    Return basic application health information.
-
-    This endpoint confirms that FastAPI is responding.
-    It does not independently ping MongoDB on every request;
-    database connectivity is established during startup.
-    """
-
+    """Simple endpoint for checking whether the API process is responding."""
     return {
         "status": "healthy",
         "application": settings.APP_NAME,
