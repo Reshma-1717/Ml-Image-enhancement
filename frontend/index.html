@@ -4,7 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Lumina Studio — Smart AI Photo Editing &amp; Enhancement</title>
-  <link rel="stylesheet" href="static/styles.css" />
+  <link rel="stylesheet" href="static/css/style.css" />
+  <link rel="stylesheet" href="static/css/auth.css" />
+  <link rel="stylesheet" href="static/css/editor.css" />
 </head>
 <body>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
@@ -45,31 +47,31 @@
             <div class="camera-photo-viewport">
               <div class="phone-slides" id="phone-slides">
                 <figure class="phone-slide active" data-title="AI Super-Resolution" data-desc="Crisp upscaling &amp; detail recovery">
-                  <img src="static/showcase/cam-live-1.webp" alt="Camera displaying AI upscaling portrait" />
+                  <img src="static/assets/images/cam-live-1.webp" alt="Camera displaying AI upscaling portrait" />
                 </figure>
                 <figure class="phone-slide" data-title="Background Removal" data-desc="Clean one-click transparent cutouts">
-                  <img src="static/showcase/cam-live-2.webp" alt="Camera displaying background removal" />
+                  <img src="static/assets/images/cam-live-2.webp" alt="Camera displaying background removal" />
                 </figure>
                 <figure class="phone-slide" data-title="Natural Portrait Glow" data-desc="Balanced skin tone &amp; soft lighting">
-                  <img src="static/showcase/cam-live-3.webp" alt="Camera displaying sunlit portrait" />
+                  <img src="static/assets/images/cam-live-3.webp" alt="Camera displaying sunlit portrait" />
                 </figure>
                 <figure class="phone-slide" data-title="Detail &amp; Focus Boost" data-desc="Restore sharp eyes &amp; facial clarity">
-                  <img src="static/showcase/cam-live-4.webp" alt="Camera displaying facial clarity" />
+                  <img src="static/assets/images/cam-live-4.webp" alt="Camera displaying facial clarity" />
                 </figure>
                 <figure class="phone-slide" data-title="Noise Reduction" data-desc="Remove grain &amp; smooth compression blur">
-                  <img src="static/showcase/cam-live-5.webp" alt="Camera displaying noise reduction" />
+                  <img src="static/assets/images/cam-live-5.webp" alt="Camera displaying noise reduction" />
                 </figure>
                 <figure class="phone-slide" data-title="Image Sharpening" data-desc="Convert soft focus into sharp edges">
-                  <img src="static/showcase/cam-live-6.webp" alt="Camera displaying image sharpening" />
+                  <img src="static/assets/images/cam-live-6.webp" alt="Camera displaying image sharpening" />
                 </figure>
                 <figure class="phone-slide" data-title="Brightness &amp; Exposure" data-desc="Recover highlights &amp; sunset depth">
-                  <img src="static/showcase/cam-live-7.webp" alt="Camera displaying exposure comparison" />
+                  <img src="static/assets/images/cam-live-7.webp" alt="Camera displaying exposure comparison" />
                 </figure>
                 <figure class="phone-slide" data-title="AI Image Engine" data-desc="Intelligent multi-stage restoration">
-                  <img src="static/showcase/cam-live-8.webp" alt="Camera displaying AI engine" />
+                  <img src="static/assets/images/cam-live-8.webp" alt="Camera displaying AI engine" />
                 </figure>
                 <figure class="phone-slide" data-title="Color &amp; Contrast Grading" data-desc="Rich tones &amp; editorial finish">
-                  <img src="static/showcase/cam-live-9.webp" alt="Camera displaying color grading" />
+                  <img src="static/assets/images/cam-live-9.webp" alt="Camera displaying color grading" />
                 </figure>
               </div>
               <div class="camera-ground-shadow" aria-hidden="true"></div>
@@ -786,6 +788,17 @@
     <span id="loading-text">Enhancing photo...</span>
   </div>
 
-  <script src="static/app.js"></script>
+  <script src="static/js/config.js"></script>
+  <script src="static/js/api.js"></script>
+  <script src="static/js/auth/auth-ui.js"></script>
+  <script src="static/js/auth/login.js"></script>
+  <script src="static/js/auth/register.js"></script>
+  <script src="static/js/auth/google-auth.js"></script>
+  <script src="static/js/auth/forgot-password.js"></script>
+  <script src="static/js/editor/image-preview.js"></script>
+  <script src="static/js/editor/image-upload.js"></script>
+  <script src="static/js/editor/image-controls.js"></script>
+  <script src="static/js/editor/editor.js"></script>
+  <script src="static/js/app.js"></script>
 </body>
 </html>
