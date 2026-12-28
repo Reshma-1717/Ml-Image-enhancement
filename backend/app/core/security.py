@@ -1,86 +1,218 @@
-"""Password hashing and signed token utilities (stdlib-only, zero extra deps)."""
-from __future__ import annotations
 
-import base64
+"""
+Security utilities for the Image Enhancement Application.
+
+This module handles:
+1. Secure password hashing and verification using Argon2id.
+2. JWT access-token generation.
+3. JWT refresh-token generation.
+4. JWT token verification.
+5. Refresh-token hashing for secure database storage.
+
+Keeping these functions in one module makes security logic
+reusable across authentication routes and services.
+"""
+
 import hashlib
-import hmac
-import json
 import secrets
-import time
-from typing import Any
 
-from .config import ACCESS_TOKEN_TTL_SECONDS, get_secret_key
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from jwt.exceptions import InvalidTokenError
+from pwdlib import PasswordHash
+
+from app.core.config import settings
 
 
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-
-
-def _b64url_decode(value: str) -> bytes:
-    padding = "=" * (-len(value) % 4)
-    return base64.urlsafe_b64decode(value + padding)
+# PasswordHash.recommended() selects a secure password-hashing
+# algorithm supported by pwdlib. We have installed Argon2 support,
+# so this uses Argon2id as our password-hashing algorithm.
+password_hasher = PasswordHash.recommended()
 
 
 def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
-    return f"scrypt${_b64url_encode(salt)}${_b64url_encode(dk)}"
+    """
+    Convert a plain-text password into a secure Argon2id hash.
+
+    Why do we hash passwords?
+    If the database is ever exposed, attackers should not be able
+    to immediately read users' original passwords.
+
+    Argon2id also uses a random salt, meaning identical passwords
+    do not necessarily produce identical hashes.
+
+    Args:
+        password: Original password entered by the user.
+
+    Returns:
+        Secure password hash that can be stored in MongoDB.
+    """
+
+    return password_hasher.hash(password)
 
 
-def verify_password(password: str, stored_hash: str) -> bool:
-    try:
-        scheme, salt_b64, dk_b64 = stored_hash.split("$", 2)
-        if scheme != "scrypt":
-            return False
-        salt = _b64url_decode(salt_b64)
-        expected = _b64url_decode(dk_b64)
-        actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=len(expected))
-        return hmac.compare_digest(actual, expected)
-    except Exception:
-        return False
+def verify_password(password: str, hashed_password: str) -> bool:
+    """
+    Check whether a user's entered password matches the stored hash.
+
+    We never decrypt a password because password hashes are
+    designed to be one-way. Instead, Argon2id verifies the
+    entered password against the existing hash.
+
+    Args:
+        password: Password entered during login.
+        hashed_password: Argon2id hash retrieved from MongoDB.
+
+    Returns:
+        True if the password matches; otherwise, False.
+    """
+
+    return password_hasher.verify(password, hashed_password)
 
 
-def create_access_token(user_id: int, role: str, email: str) -> tuple[str, str, int]:
-    now = int(time.time())
-    exp = now + ACCESS_TOKEN_TTL_SECONDS
-    jti = secrets.token_urlsafe(18)
-    header = {"alg": "HS256", "typ": "JWT"}
-    payload = {
-        "sub": str(user_id),
-        "role": role,
-        "email": email,
-        "jti": jti,
-        "iat": now,
-        "exp": exp,
-    }
-    signing_input = (
-        f"{_b64url_encode(json.dumps(header, separators=(',', ':')).encode('utf-8'))}."
-        f"{_b64url_encode(json.dumps(payload, separators=(',', ':')).encode('utf-8'))}"
+def create_access_token(user_id: str, role: str) -> str:
+    """
+    Generate a short-lived JWT access token.
+
+    Access tokens are sent with protected API requests to identify
+    the authenticated user and their role.
+
+    The token contains:
+    - sub: User's unique MongoDB ID.
+    - role: User's application role.
+    - type: Identifies this as an access token.
+    - iat: Time when the token was created.
+    - exp: Time when the token expires.
+
+    Args:
+        user_id: MongoDB ID of the authenticated user.
+        role: User's permission level.
+
+    Returns:
+        Encoded JWT access token.
+    """
+
+    now = datetime.now(timezone.utc)
+
+    # Calculate the expiration time using the configured lifetime.
+    expires_at = now + timedelta(
+        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
-    signature = hmac.new(
-        get_secret_key().encode("utf-8"),
-        signing_input.encode("ascii"),
-        hashlib.sha256,
-    ).digest()
-    token = f"{signing_input}.{_b64url_encode(signature)}"
-    return token, jti, exp
+
+    # JWT payload contains claims used by the backend.
+    payload = {
+        "sub": user_id,
+        "role": role,
+        "type": "access",
+        "iat": now,
+        "exp": expires_at,
+    }
+
+    # Sign the token using our application secret key.
+    # The signature allows the backend to detect token tampering.
+    return jwt.encode(
+        payload,
+        settings.APP_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
 
 
-def decode_access_token(token: str) -> dict[str, Any]:
-    parts = token.split(".")
-    if len(parts) != 3:
-        raise ValueError("Malformed token")
-    header_b64, payload_b64, sig_b64 = parts
-    signing_input = f"{header_b64}.{payload_b64}"
-    expected_sig = hmac.new(
-        get_secret_key().encode("utf-8"),
-        signing_input.encode("ascii"),
-        hashlib.sha256,
-    ).digest()
-    actual_sig = _b64url_decode(sig_b64)
-    if not hmac.compare_digest(actual_sig, expected_sig):
-        raise ValueError("Invalid token signature")
-    payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
-    if int(payload.get("exp", 0)) < int(time.time()):
-        raise ValueError("Token expired")
-    return payload
+def create_refresh_token(user_id: str) -> tuple[str, str]:
+    """
+    Generate a longer-lived JWT refresh token.
+
+    A refresh token allows a user to obtain a new access token
+    without entering their password again.
+
+    A unique JWT ID (jti) is generated for every refresh token.
+    We can use this ID to identify and revoke individual sessions.
+
+    Args:
+        user_id: MongoDB ID of the authenticated user.
+
+    Returns:
+        A tuple containing:
+        1. The encoded refresh token.
+        2. Its unique JWT ID (jti).
+    """
+
+    now = datetime.now(timezone.utc)
+
+    # Generate a cryptographically secure random identifier.
+    token_id = secrets.token_urlsafe(32)
+
+    # Refresh tokens have a longer lifetime than access tokens.
+    expires_at = now + timedelta(
+        days=settings.REFRESH_TOKEN_EXPIRE_DAYS
+    )
+
+    payload = {
+        "sub": user_id,
+        "jti": token_id,
+        "type": "refresh",
+        "iat": now,
+        "exp": expires_at,
+    }
+
+    refresh_token = jwt.encode(
+        payload,
+        settings.APP_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+    # Return the token and its ID so the authentication service
+    # can create a corresponding session record in MongoDB.
+    return refresh_token, token_id
+
+
+def decode_token(token: str) -> dict:
+    """
+    Verify and decode a JWT token.
+
+    JWT verification checks:
+    - Whether the token's signature is valid.
+    - Whether the token has expired.
+    - Whether the token follows the expected algorithm.
+
+    Args:
+        token: Encoded JWT received from the client.
+
+    Returns:
+        Decoded JWT payload as a dictionary.
+
+    Raises:
+        ValueError: If the token is invalid, expired, or tampered with.
+    """
+
+    try:
+        return jwt.decode(
+            token,
+            settings.APP_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+
+    except InvalidTokenError as error:
+        # Convert JWT library errors into a consistent application error.
+        raise ValueError("Invalid or expired token.") from error
+
+
+def hash_refresh_token(token: str) -> str:
+    """
+    Create a SHA-256 hash of a refresh token before database storage.
+
+    We should not store the original refresh token in MongoDB.
+    If the session collection is exposed, storing only its hash
+    reduces the risk of attackers reusing active refresh tokens.
+
+    The original token is presented by the client during refresh
+    or logout, and its hash is compared with the stored hash.
+
+    Args:
+        token: Original encoded refresh token.
+
+    Returns:
+        SHA-256 hexadecimal hash of the token.
+    """
+
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()

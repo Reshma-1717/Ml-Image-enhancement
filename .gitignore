@@ -1,15 +1,30 @@
+
 # Python
 __pycache__/
 *.py[cod]
+*.pyd
+
+# Virtual environment
 .venv/
 venv/
 
-# Runtime storage & secrets
-storage/
+# Environment variables and secrets
 .env
+.env.*
 
-# OS / Editor
-.DS_Store
-Thumbs.db
+# Keep example environment file
+!.env.example
+
+# Uploaded and processed images
+backend/storage/
+backend/uploads/
+backend/outputs/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
 .vscode/
 .idea/

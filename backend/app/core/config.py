@@ -1,52 +1,95 @@
-"""Core application configuration and paths."""
-from __future__ import annotations
 
-import os
-import secrets
-from pathlib import Path
+"""
+Centralized application configuration.
 
-BASE_DIR = Path(__file__).resolve().parents[3]
-BACKEND_DIR = BASE_DIR / "backend"
-FRONTEND_DIR = BASE_DIR / "frontend"
-STORAGE_DIR = Path(os.getenv("STORAGE_DIR", str(BASE_DIR / "storage")))
-UPLOAD_DIR = STORAGE_DIR / "uploads"
-OUTPUT_DIR = STORAGE_DIR / "outputs"
-THUMB_DIR = STORAGE_DIR / "thumbs"
-BATCH_DIR = STORAGE_DIR / "batches"
-DB_PATH = Path(os.getenv("DB_PATH", str(STORAGE_DIR / "app.db")))
-SECRET_FILE = STORAGE_DIR / ".secret_key"
+This module loads application settings from environment variables
+and the .env file.
 
-ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
-FORMAT_TO_MIME = {
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "png": "image/png",
-    "webp": "image/webp",
-}
-FORMAT_TO_PIL = {
-    "jpg": "JPEG",
-    "jpeg": "JPEG",
-    "png": "PNG",
-    "webp": "WEBP",
-}
+Keeping configuration in one place avoids hardcoding sensitive
+values throughout the backend code.
+"""
 
-ACCESS_TOKEN_TTL_SECONDS = int(os.getenv("ACCESS_TOKEN_TTL_SECONDS", str(60 * 60 * 24 * 7)))
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-def ensure_directories() -> None:
-    for d in (STORAGE_DIR, UPLOAD_DIR, OUTPUT_DIR, THUMB_DIR, BATCH_DIR):
-        d.mkdir(parents=True, exist_ok=True)
+class Settings(BaseSettings):
+    """
+    Application settings and environment configuration.
+
+    Pydantic Settings automatically reads matching environment
+    variables and validates their values.
+    """
+
+    # --------------------------------------------------------------
+    # APPLICATION DETAILS
+    # --------------------------------------------------------------
+
+    APP_NAME: str = "Image Enhancement Application"
+    APP_ENV: str = "development"
+
+    # --------------------------------------------------------------
+    # SECURITY CONFIGURATION
+    # --------------------------------------------------------------
+
+    # Secret key used to sign and verify our JWT tokens.
+    # This must be generated securely and kept private.
+    APP_SECRET_KEY: str
+
+    # Algorithm used for signing JWT access and refresh tokens.
+    JWT_ALGORITHM: str = "HS256"
+
+    # Access tokens expire relatively quickly for better security.
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+
+    # Refresh tokens allow users to renew their sessions.
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # --------------------------------------------------------------
+    # GOOGLE AUTHENTICATION
+    # --------------------------------------------------------------
+
+    # OAuth client ID identifies our registered Google application.
+    # The backend uses it to verify that incoming Google ID tokens
+    # were issued for our application.
+    GOOGLE_CLIENT_ID: str = ""
+
+    # --------------------------------------------------------------
+    # MONGODB CONFIGURATION
+    # --------------------------------------------------------------
+
+    MONGODB_URL: str = "mongodb://localhost:27017"
+    DATABASE_NAME: str = "image_enhancement"
+
+    # --------------------------------------------------------------
+    # FRONTEND CONFIGURATION
+    # --------------------------------------------------------------
+
+    # Only the listed frontend origins are allowed to communicate
+    # with our backend through browser-based cross-origin requests.
+    ALLOWED_ORIGINS: str = "http://localhost:5173"
+
+    # --------------------------------------------------------------
+    # IMAGE UPLOAD CONFIGURATION
+    # --------------------------------------------------------------
+
+    MAX_UPLOAD_SIZE_MB: int = 20
+    MAX_BATCH_SIZE: int = 20
+
+    # Local directories used for storing uploaded and processed images.
+    UPLOAD_DIR: str = "./storage/uploads"
+    OUTPUT_DIR: str = "./storage/outputs"
+
+    # --------------------------------------------------------------
+    # ENVIRONMENT FILE CONFIGURATION
+    # --------------------------------------------------------------
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
 
 
-def get_secret_key() -> str:
-    env_secret = os.getenv("APP_SECRET_KEY", "").strip()
-    if env_secret:
-        return env_secret
-    ensure_directories()
-    if SECRET_FILE.exists():
-        stored = SECRET_FILE.read_text(encoding="utf-8").strip()
-        if stored:
-            return stored
-    generated = secrets.token_hex(32)
-    SECRET_FILE.write_text(generated, encoding="utf-8")
-    return generated
+# Create one shared settings object for the entire application.
+settings = Settings()
