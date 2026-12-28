@@ -219,3 +219,171 @@ Ml-Image-enhancement/
 ├── .gitignore
 └── README.md
 ```
+
+---
+
+## Getting Started
+
+> These instructions describe the standard local setup workflow once the `backend/` and `frontend/` modules from the [Planned Project Structure](#planned-project-structure) are implemented.
+
+### Prerequisites
+
+- **Git** 2.30+
+- **Python** 3.10+
+- **Node.js** 18+ and **npm** (or **pnpm**)
+- **Redis** *(optional, required when running async batch/AI workers)*
+- **CUDA-enabled GPU** *(optional, accelerates AI upscaling and enhancement)*
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/Reshma-1717/Ml-Image-enhancement.git
+cd Ml-Image-enhancement
+```
+
+### 2. Configure Environment Variables
+
+```bash
+cp .env.example .env
+# Update secrets, database URL, storage path, and upload limits in .env
+```
+
+### 3. Backend Setup *(Planned)*
+
+```bash
+cd backend
+python -m venv .venv
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+# macOS / Linux
+source .venv/bin/activate
+
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+### 4. Frontend Setup *(Planned)*
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+### 5. Optional Docker Compose Setup *(Planned)*
+
+```bash
+docker compose up --build
+```
+
+---
+
+## Environment Configuration
+
+Example `.env.example` variables for the target application:
+
+```env
+# Application
+APP_ENV=development
+APP_SECRET_KEY=replace-with-a-strong-random-secret
+ALLOWED_ORIGINS=http://localhost:3000
+
+# Authentication
+JWT_ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+REFRESH_TOKEN_EXPIRE_DAYS=7
+
+# Database & Queue
+DATABASE_URL=sqlite:///./app.db
+REDIS_URL=redis://localhost:6379/0
+
+# Storage & Upload Constraints
+STORAGE_BACKEND=local
+UPLOAD_DIR=./storage/uploads
+OUTPUT_DIR=./storage/outputs
+MAX_UPLOAD_SIZE_MB=20
+MAX_BATCH_SIZE=20
+ALLOWED_FORMATS=jpg,jpeg,png,webp
+
+# AI Model Settings
+AI_DEVICE=cpu            # Set to "cuda" when a compatible GPU is available
+MAX_UPSCALE_FACTOR=4
+```
+
+---
+
+## Usage Guide
+
+1. **Create an Account & Log In:** Register with valid credentials or sign in to access the workspace and personal image history.
+2. **Manage Profile:** Update your display name, email preferences, and account settings in the Profile page.
+3. **Upload Images:** Upload a single image or a batch of images (`JPG`, `JPEG`, `PNG`, or `WEBP`) via drag-and-drop or file picker.
+4. **Preview Original:** Confirm image framing, dimensions, and format before applying edits.
+5. **Apply Enhancements:**
+   - Use sliders for **Brightness**, **Contrast**, **Saturation**, **Temperature**, **Color Balance**, **Sharpening**, and **Noise Reduction**.
+   - Use geometry tools to **Crop**, **Rotate**, and **Resize**.
+   - Apply **Image Filters** for quick stylistic looks.
+   - Trigger **AI Enhancement**, **Image Upscaling**, or **Background Removal** for automated processing.
+6. **Compare Before & After:** Inspect original vs. enhanced output using the interactive comparison slider or side-by-side view.
+7. **Batch Processing:** Select multiple uploaded images, pick a shared enhancement preset/settings, and run the batch job queue.
+8. **Download Results:** Choose output format (`JPG`, `JPEG`, `PNG`, or `WEBP`) and compression quality, then download single images or a bundled batch archive.
+9. **Revisit Image History:** Browse past enhancements to compare, re-download, or remove old entries from your account history.
+
+---
+
+## API Specification
+
+Target REST API contract for connecting the frontend client to the backend service:
+
+### Authentication & User Profile
+
+| Method | Endpoint | Access | Description |
+|:-------|:---------|:-------|:------------|
+| `POST` | `/api/v1/auth/register` | Public | Register a new user account |
+| `POST` | `/api/v1/auth/login` | Public | Authenticate and issue access/refresh tokens |
+| `POST` | `/api/v1/auth/logout` | User | Invalidate the current session/token |
+| `GET` | `/api/v1/users/me` | User | Fetch current user profile details |
+| `PATCH` | `/api/v1/users/me` | User | Update profile details and preferences |
+
+### Image Upload, Processing & Export
+
+| Method | Endpoint | Access | Description |
+|:-------|:---------|:-------|:------------|
+| `POST` | `/api/v1/images/upload` | User | Upload a single image (`jpg`, `jpeg`, `png`, `webp`) |
+| `GET` | `/api/v1/images/{image_id}` | User | Retrieve image metadata and preview URL |
+| `POST` | `/api/v1/images/{image_id}/adjust` | User | Apply brightness, contrast, color, sharpen, denoise, filter, or crop/rotate |
+| `POST` | `/api/v1/images/{image_id}/ai-enhance` | User | Run automatic AI image enhancement |
+| `POST` | `/api/v1/images/{image_id}/upscale` | User | Upscale image resolution (e.g., `2x` or `4x`) |
+| `POST` | `/api/v1/images/{image_id}/remove-background` | User | Detect subject and remove image background |
+| `GET` | `/api/v1/images/{image_id}/download` | User | Download enhanced image with `format` and `quality` query params |
+
+### Batch Processing & History
+
+| Method | Endpoint | Access | Description |
+|:-------|:---------|:-------|:------------|
+| `POST` | `/api/v1/batch` | User | Create a batch job for multiple uploaded images |
+| `GET` | `/api/v1/batch/{batch_id}` | User | Poll batch job status and per-image results |
+| `GET` | `/api/v1/batch/{batch_id}/download` | User | Download all completed batch outputs as an archive |
+| `GET` | `/api/v1/history` | User | List previously enhanced images with filtering and pagination |
+| `DELETE` | `/api/v1/history/{image_id}` | User | Delete an image record and associated stored files |
+
+### Admin Dashboard
+
+| Method | Endpoint | Access | Description |
+|:-------|:---------|:-------|:------------|
+| `GET` | `/api/v1/admin/users` | Admin | List, search, and filter registered user accounts |
+| `PATCH` | `/api/v1/admin/users/{user_id}` | Admin | Update user role or account status (activate/suspend) |
+| `GET` | `/api/v1/admin/activity` | Admin | Monitor image processing jobs, latency, and error metrics |
+| `GET` | `/api/v1/admin/settings` | Admin | Retrieve current application configuration settings |
+| `PATCH` | `/api/v1/admin/settings` | Admin | Update upload limits, allowed formats, and AI feature flags |
+
+---
+
+## Admin Dashboard & Analytics
+
+The Admin Dashboard provides centralized operational control for platform administrators:
+
+- **User Management:** View registered users, filter by status/role, manage account activation, and audit profile activity.
+- **Processing Activity Monitor:** Track single and batch image jobs, success/failure rates, processing times, and feature usage (e.g., upscaling vs. background removal).
+- **Application Settings:** Dynamically manage maximum file size, batch size limits, allowed formats, retention period for image history, and AI model toggles.
+- **System Health Overview:** Monitor storage usage, queue backlog, and API error rates.
