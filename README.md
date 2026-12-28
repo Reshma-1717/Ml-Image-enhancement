@@ -387,3 +387,67 @@ The Admin Dashboard provides centralized operational control for platform admini
 - **Processing Activity Monitor:** Track single and batch image jobs, success/failure rates, processing times, and feature usage (e.g., upscaling vs. background removal).
 - **Application Settings:** Dynamically manage maximum file size, batch size limits, allowed formats, retention period for image history, and AI model toggles.
 - **System Health Overview:** Monitor storage usage, queue backlog, and API error rates.
+
+---
+
+## Security & Privacy
+
+- **Password Protection:** Passwords must be hashed using a modern adaptive algorithm (Argon2 or bcrypt) and never stored in plaintext.
+- **Session & Token Security:** Short-lived JWT access tokens, revocable refresh tokens, and strict server-side logout invalidation.
+- **Role-Based Access Control (RBAC):** Admin endpoints strictly enforce administrator privileges; users can only view, process, download, or delete their own images.
+- **File Upload Safety:** Validate MIME types, magic bytes, file extensions (`jpg`, `jpeg`, `png`, `webp`), maximum file sizes, and image dimensions; sanitize filenames and store uploads outside executable directories.
+- **Metadata Hygiene:** Optionally strip sensitive EXIF metadata (such as GPS coordinates) upon export.
+- **Transport & Secrets:** Enforce HTTPS in production, configure restrictive CORS origins, rate-limit authentication/AI endpoints, and load secrets from environment variables.
+
+---
+
+## Performance & Reliability
+
+- **Asynchronous Processing:** Offload heavy AI enhancement, upscaling, background removal, and batch queues to background workers to keep the web UI responsive.
+- **Preview Optimization:** Serve compressed thumbnails/previews inside the editor and comparison slider while applying final exports to full-resolution images.
+- **Resource Safeguards:** Enforce maximum pixel limits and batch counts to prevent out-of-memory failures during upscaling and multi-image runs.
+- **Caching & Cleanup:** Cache model weights in memory on workers and run scheduled cleanup jobs for expired temporary uploads and deleted history files.
+- **Responsive Design:** Optimize layouts, touch-friendly comparison sliders, and controls for desktop, tablet, and mobile viewports.
+
+---
+
+## Roadmap
+
+- [x] Project specification and complete `README.md` documentation
+- [ ] Core backend API, database models, and user authentication / profile management
+- [ ] Single image upload, format validation, preview, and classical adjustments (brightness, contrast, color, sharpen, denoise, filters, crop & rotate)
+- [ ] AI image enhancement, super-resolution upscaling, and background removal integrations
+- [ ] Responsive frontend editor with interactive before/after comparison slider
+- [ ] Batch image processing queue and multi-format download settings
+- [ ] Persistent image history management
+- [ ] Admin dashboard for user management, activity monitoring, and settings
+- [ ] Automated test suite, Docker deployment setup, and CI/CD pipeline
+
+---
+
+## Contributing
+
+Contributions are welcome! To contribute:
+
+1. Fork the repository or create a feature branch from `main`:
+   ```bash
+   git checkout -b feature/your-feature-name
+   ```
+2. Make focused, well-documented changes.
+3. Commit using clear, descriptive messages (e.g., `feat: add background removal endpoint`, `docs: update API guide`).
+4. Push your branch and open a Pull Request describing what changed and how it was verified.
+
+---
+
+## Contributors
+
+| Name / GitHub Account | Profile |
+|:----------------------|:--------|
+| **Reshma-1717** | [@Reshma-1717](https://github.com/Reshma-1717) |
+| **JahnaviJampani** | [@JahnaviJampani](https://github.com/JahnaviJampani) |
+
+---
+
+## License
+
+This project is intended to be distributed under the **MIT License**. Add a `LICENSE` file to the repository root to formally apply the license terms.
