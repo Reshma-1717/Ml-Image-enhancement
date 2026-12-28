@@ -2,86 +2,59 @@
 """
 Centralized application configuration.
 
-This module loads application settings from environment variables
-and the .env file.
-
-Keeping configuration in one place avoids hardcoding sensitive
-values throughout the backend code.
+Pydantic Settings loads values from environment variables and the
+.env file. Directory paths are also prepared here so that other
+modules can safely use a consistent storage structure.
 """
+
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """
-    Application settings and environment configuration.
+    """Application settings and environment configuration."""
 
-    Pydantic Settings automatically reads matching environment
-    variables and validates their values.
-    """
-
-    # --------------------------------------------------------------
-    # APPLICATION DETAILS
-    # --------------------------------------------------------------
-
+    # Application details
     APP_NAME: str = "Image Enhancement Application"
     APP_ENV: str = "development"
 
-    # --------------------------------------------------------------
-    # SECURITY CONFIGURATION
-    # --------------------------------------------------------------
-
-    # Secret key used to sign and verify our JWT tokens.
-    # This must be generated securely and kept private.
+    # Security
     APP_SECRET_KEY: str
-
-    # Algorithm used for signing JWT access and refresh tokens.
     JWT_ALGORITHM: str = "HS256"
-
-    # Access tokens expire relatively quickly for better security.
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-
-    # Refresh tokens allow users to renew their sessions.
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # --------------------------------------------------------------
-    # GOOGLE AUTHENTICATION
-    # --------------------------------------------------------------
-
-    # OAuth client ID identifies our registered Google application.
-    # The backend uses it to verify that incoming Google ID tokens
-    # were issued for our application.
+    # Google authentication
     GOOGLE_CLIENT_ID: str = ""
 
-    # --------------------------------------------------------------
-    # MONGODB CONFIGURATION
-    # --------------------------------------------------------------
-
+    # MongoDB
     MONGODB_URL: str = "mongodb://localhost:27017"
     DATABASE_NAME: str = "image_enhancement"
 
-    # --------------------------------------------------------------
-    # FRONTEND CONFIGURATION
-    # --------------------------------------------------------------
-
-    # Only the listed frontend origins are allowed to communicate
-    # with our backend through browser-based cross-origin requests.
+    # Frontend access
     ALLOWED_ORIGINS: str = "http://localhost:5173"
 
-    # --------------------------------------------------------------
-    # IMAGE UPLOAD CONFIGURATION
-    # --------------------------------------------------------------
-
+    # Upload limits
     MAX_UPLOAD_SIZE_MB: int = 20
     MAX_BATCH_SIZE: int = 20
 
-    # Local directories used for storing uploaded and processed images.
+    # Image-processing limits
+    MAX_OUTPUT_PIXELS: int = 36_000_000
+    MAX_UPSCALE_FACTOR: int = 4
+    ALLOWED_IMAGE_FORMATS: str = "jpg,jpeg,png,webp"
+
+    # Feature switches
+    AI_ENHANCE_ENABLED: bool = True
+    UPSCALING_ENABLED: bool = True
+    BG_REMOVAL_ENABLED: bool = True
+
+    # Storage directories
+    STORAGE_DIR: str = "./storage"
     UPLOAD_DIR: str = "./storage/uploads"
     OUTPUT_DIR: str = "./storage/outputs"
-
-    # --------------------------------------------------------------
-    # ENVIRONMENT FILE CONFIGURATION
-    # --------------------------------------------------------------
+    THUMB_DIR: str = "./storage/thumbnails"
+    BATCH_DIR: str = "./storage/batches"
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -91,5 +64,29 @@ class Settings(BaseSettings):
     )
 
 
-# Create one shared settings object for the entire application.
+# Create one shared settings object for the application.
 settings = Settings()
+
+# Resolve storage paths as Path objects for safe filesystem operations.
+STORAGE_DIR = Path(settings.STORAGE_DIR)
+UPLOAD_DIR = Path(settings.UPLOAD_DIR)
+OUTPUT_DIR = Path(settings.OUTPUT_DIR)
+THUMB_DIR = Path(settings.THUMB_DIR)
+BATCH_DIR = Path(settings.BATCH_DIR)
+
+
+def ensure_directories() -> None:
+    """
+    Create all required storage directories if they do not exist.
+
+    exist_ok=True makes this safe to call repeatedly during uploads
+    or application startup.
+    """
+    for directory in (
+        STORAGE_DIR,
+        UPLOAD_DIR,
+        OUTPUT_DIR,
+        THUMB_DIR,
+        BATCH_DIR,
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
