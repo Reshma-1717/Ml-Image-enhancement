@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lumina Studio — Smart AI Photo Editing &amp; Enhancement</title>
+  <link rel="stylesheet" href="static/styles.css" />
+</head>
+<body>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- TWO-SIDED WARM BRONZE LANDING & LOGIN PAGE (VISIO AI STYLE) -->
+  <section id="auth-view" class="landing-view">
+    <div class="stardust" aria-hidden="true"></div>
+
+    <!-- Minimal editorial top nav -->
+    <nav class="landing-nav">
+      <div class="brand-inline">
+        <span class="brand-logo sm" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="3"/>
+            <circle cx="8.5" cy="9.5" r="1.4"/>
+            <path d="M21 15l-4.6-4.4L6.5 20"/>
+            <path d="M18 2v4M16 4h4"/>
+          </svg>
+        </span>
+        <span class="brand-name">LUMINA</span>
+      </div>
+      <button type="button" class="btn btn-pill-outline btn-sm" id="nav-focus-login">Sign In</button>
+    </nav>
+
+    <div class="landing-shell">
+      <!-- LEFT SIDE: Hero + Camera 9-Photo 3s Showcase -->
+      <div class="landing-showcase">
+        <div class="showcase-header">
+          <h1 class="hero-title">Image Enhancement</h1>
+          <p class="hero-subtitle">
+            Precision adjustments, edge-preserving <strong>Noise Reduction</strong>,
+            super-resolution upscaling, and background removal.
+          </p>
+        </div>
+
+        <div class="camera-stage">
+          <div class="camera-photo-card" id="phone-mockup" title="Hover to pause slideshow">
+            <div class="camera-photo-viewport">
+              <div class="phone-slides" id="phone-slides">
+                <figure class="phone-slide active" data-title="AI Super-Resolution" data-desc="Crisp upscaling &amp; detail recovery">
+                  <img src="static/showcase/cam-live-1.webp" alt="Camera displaying AI upscaling portrait" />
+                </figure>
+                <figure class="phone-slide" data-title="Background Removal" data-desc="Clean one-click transparent cutouts">
+                  <img src="static/showcase/cam-live-2.webp" alt="Camera displaying background removal" />
+                </figure>
+                <figure class="phone-slide" data-title="Natural Portrait Glow" data-desc="Balanced skin tone &amp; soft lighting">
+                  <img src="static/showcase/cam-live-3.webp" alt="Camera displaying sunlit portrait" />
+                </figure>
+                <figure class="phone-slide" data-title="Detail &amp; Focus Boost" data-desc="Restore sharp eyes &amp; facial clarity">
+                  <img src="static/showcase/cam-live-4.webp" alt="Camera displaying facial clarity" />
+                </figure>
+                <figure class="phone-slide" data-title="Noise Reduction" data-desc="Remove grain &amp; smooth compression blur">
+                  <img src="static/showcase/cam-live-5.webp" alt="Camera displaying noise reduction" />
+                </figure>
+                <figure class="phone-slide" data-title="Image Sharpening" data-desc="Convert soft focus into sharp edges">
+                  <img src="static/showcase/cam-live-6.webp" alt="Camera displaying image sharpening" />
+                </figure>
+                <figure class="phone-slide" data-title="Brightness &amp; Exposure" data-desc="Recover highlights &amp; sunset depth">
+                  <img src="static/showcase/cam-live-7.webp" alt="Camera displaying exposure comparison" />
+                </figure>
+                <figure class="phone-slide" data-title="AI Image Engine" data-desc="Intelligent multi-stage restoration">
+                  <img src="static/showcase/cam-live-8.webp" alt="Camera displaying AI engine" />
+                </figure>
+                <figure class="phone-slide" data-title="Color &amp; Contrast Grading" data-desc="Rich tones &amp; editorial finish">
+                  <img src="static/showcase/cam-live-9.webp" alt="Camera displaying color grading" />
+                </figure>
+              </div>
+              <div class="camera-ground-shadow" aria-hidden="true"></div>
+            </div>
+
+            <!-- Clean horizontal bar underneath camera (keeps LCD 100% unobstructed) -->
+            <div class="camera-caption-bar">
+              <div class="caption-meta">
+                <span class="caption-badge" id="slide-counter">01 / 09</span>
+                <strong id="slide-title">AI Super-Resolution</strong>
+                <span class="caption-sep">·</span>
+                <span id="slide-desc" class="caption-desc-inline">Crisp upscaling &amp; detail recovery</span>
+              </div>
+              <div class="caption-controls">
+                <div class="slide-progress-track">
+                  <div class="slide-progress-fill" id="slide-progress-fill"></div>
+                </div>
+                <div class="phone-dots" id="phone-dots" aria-label="Choose preview image"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT SIDE: Glass Login & Create Account Card -->
+      <div class="landing-auth">
+        <div class="auth-card glass-panel" id="auth-card">
+          <div class="auth-brand no-icon">
+            <div>
+              <h2>Get Started</h2>
+              <p class="subtitle">Sign in to launch your photo studio</p>
+            </div>
+          </div>
+
+          <button type="button" class="btn-google" id="open-google-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+
+          <div class="auth-divider"><span>or continue with email</span></div>
+
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="tab-btn active" data-auth-tab="login">Sign In</button>
+            <button type="button" class="tab-btn" data-auth-tab="register">Create Account</button>
+          </div>
+
+          <form id="login-form" class="auth-form">
+            <label>
+              <span>Email Address</span>
+              <input type="email" id="login-email" required placeholder="name@example.com" autocomplete="email" />
+            </label>
+            <label>
+              <span class="label-row">
+                <span>Password</span>
+                <button type="button" class="link-btn subtle-link" id="open-forgot-btn">Forgot password?</button>
+              </span>
+              <div class="password-wrap">
+                <input type="password" id="login-password" required placeholder="Enter your password" autocomplete="current-password" />
+                <button type="button" class="pw-toggle" data-toggle-pw="login-password">Show</button>
+              </div>
+            </label>
+            <button type="submit" class="btn btn-primary btn-full btn-lg btn-pill">Sign In</button>
+
+            <div class="auth-switch-note">
+              New to Lumina Studio?
+              <button type="button" class="link-btn" data-switch-auth="register">Create Account</button>
+            </div>
+
+            <div class="demo-creds">
+              <div class="demo-buttons">
+                <button type="button" class="btn btn-ghost btn-sm btn-pill" id="fill-admin-btn">Admin Access</button>
+              </div>
+            </div>
+          </form>
+
+          <form id="register-form" class="auth-form hidden">
+            <label>
+              <span>Full Name</span>
+              <input type="text" id="reg-name" required minlength="2" placeholder="Jahnavi Jampani" autocomplete="name" />
+            </label>
+            <label>
+              <span>Email Address</span>
+              <input type="email" id="reg-email" required placeholder="name@example.com" autocomplete="email" />
+            </label>
+            <label>
+              <span>Password</span>
+              <div class="password-wrap">
+                <input type="password" id="reg-password" required minlength="6" placeholder="At least 6 characters" autocomplete="new-password" />
+                <button type="button" class="pw-toggle" data-toggle-pw="reg-password">Show</button>
+              </div>
+            </label>
+            <button type="submit" class="btn btn-primary btn-full btn-lg btn-pill">Create Account</button>
+            <div class="auth-switch-note">
+              Already have an account?
+              <button type="button" class="link-btn" data-switch-auth="login">Sign In</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FORGOT PASSWORD MODAL (Real-time OTP Reset) -->
+  <div id="forgot-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="forgot-modal-title">
+    <div class="modal-card glass-panel">
+      <div class="modal-head">
+        <div class="modal-title-row">
+          <h3 id="forgot-modal-title">Reset your password</h3>
+        </div>
+        <button type="button" class="icon-btn" id="close-forgot-modal" aria-label="Close">✕</button>
+      </div>
+
+      <!-- Step 1: Request 6-digit OTP -->
+      <form id="forgot-step1-form" class="form-stack">
+        <p class="helper-text">Enter the email address for your account to receive a real-time 6-digit verification code.</p>
+        <label>
+          <span>Registered Email</span>
+          <input type="email" id="forgot-email" required placeholder="name@example.com" autocomplete="email" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-full btn-pill" id="forgot-send-btn">Send Reset Code</button>
+      </form>
+
+      <!-- Step 2: Verify OTP & Set New Password -->
+      <form id="forgot-step2-form" class="form-stack hidden">
+        <div id="forgot-otp-banner" class="otp-banner hidden"></div>
+        <p class="helper-text">
+          Enter the 6-digit code sent to <strong id="forgot-email-display"></strong>
+          (<span id="forgot-timer">10:00</span> left).
+        </p>
+        <label>
+          <span>6-Digit Verification Code</span>
+          <input type="text" id="forgot-otp" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" autocomplete="one-time-code" />
+        </label>
+        <label>
+          <span>New Password (min. 6 chars)</span>
+          <div class="password-wrap">
+            <input type="password" id="forgot-new-password" required minlength="6" placeholder="Create new password" autocomplete="new-password" />
+            <button type="button" class="pw-toggle" data-toggle-pw="forgot-new-password">Show</button>
+          </div>
+        </label>
+        <label>
+          <span>Confirm New Password</span>
+          <input type="password" id="forgot-confirm-password" required minlength="6" placeholder="Re-enter new password" autocomplete="new-password" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-full btn-pill" id="forgot-reset-btn">Verify &amp; Reset Password</button>
+        <div class="auth-switch-note">
+          Didn't get it?
+          <button type="button" class="link-btn" id="forgot-resend-btn">Resend code</button>
+          ·
+          <button type="button" class="link-btn" id="forgot-change-email-btn">Change email</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- GOOGLE SIGN-IN MODAL -->
+  <div id="google-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="google-modal-title">
+    <div class="modal-card glass-panel">
+      <div class="modal-head">
+        <div class="modal-title-row">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+          </svg>
+          <h3 id="google-modal-title">Sign in with Google</h3>
+        </div>
+        <button type="button" class="icon-btn" id="close-google-modal" aria-label="Close">✕</button>
+      </div>
+      <p class="helper-text">
+        Local preview mode: pick an account below or enter any Google email to sign in instantly.
+      </p>
+      <div class="google-presets">
+        <button type="button" class="google-account-row" data-g-name="Jahnavi Jampani" data-g-email="jahnavijampani@gmail.com">
+          <span class="avatar-circle">J</span>
+          <div><strong>Jahnavi Jampani</strong><small>jahnavijampani@gmail.com</small></div>
+        </button>
+        <button type="button" class="google-account-row" data-g-name="Reshma Kodavali" data-g-email="reshmakodavali@gmail.com">
+          <span class="avatar-circle">R</span>
+          <div><strong>Reshma Kodavali</strong><small>reshmakodavali@gmail.com</small></div>
+        </button>
+      </div>
+      <div class="auth-divider"><span>or use another Google account</span></div>
+      <form id="google-form" class="form-stack">
+        <label>
+          <span>Full Name</span>
+          <input type="text" id="google-name" required minlength="2" placeholder="Your Name" />
+        </label>
+        <label>
+          <span>Google Email</span>
+          <input type="email" id="google-email" required placeholder="you@gmail.com" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-full btn-pill">Continue as Google User</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="icon-btn mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle Menu">☰</button>
+        <div class="brand-inline">
+          <span class="brand-logo sm" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="3"/>
+              <circle cx="8.5" cy="9.5" r="1.4"/>
+              <path d="M21 15l-4.6-4.4L6.5 20"/>
+              <path d="M18 2v4M16 4h4"/>
+            </svg>
+          </span>
+          <span class="brand-name">Lumina Studio</span>
+        </div>
+      </div>
+
+      <nav class="main-nav" id="main-nav">
+        <button type="button" class="nav-link active" data-view="editor">Editor</button>
+        <button type="button" class="nav-link" data-view="batch">Batch</button>
+        <button type="button" class="nav-link" data-view="history">History</button>
+        <button type="button" class="nav-link" data-view="profile">Profile</button>
+        <button type="button" class="nav-link admin-only hidden" data-view="admin">Admin</button>
+      </nav>
+
+      <div class="topbar-right">
+        <span class="user-badge" id="topbar-user"></span>
+        <button type="button" class="btn btn-ghost btn-sm btn-pill" id="logout-btn">Logout</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- 1. GOOGLE PHOTOS–STYLE STUDIO EDITOR -->
+      <section id="view-editor" class="view active">
+        <div class="gp-editor">
+          <!-- Editor Top Action Bar -->
+          <div class="gp-topbar">
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-primary btn-sm btn-pill" id="change-image-btn">+ Upload Photo</button>
+              <input type="file" id="single-file-input" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden />
+              <button type="button" class="btn btn-secondary btn-sm btn-pill hidden" id="close-image-btn" title="Clear current photo and return to upload screen">✕ Remove</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-pill" id="load-sample-btn">Try Sample</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-pill" id="reset-image-btn" disabled>↺ Reset All</button>
+            </div>
+
+            <div class="toolbar-group">
+              <div class="segmented" role="group" aria-label="Comparison Mode">
+                <button type="button" class="seg-btn active" data-compare-mode="slider">Split</button>
+                <button type="button" class="seg-btn" data-compare-mode="side">Side by Side</button>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm btn-pill" id="top-save-btn" disabled>Save</button>
+            </div>
+          </div>
+
+          <!-- Center Image Stage (Google Photos dark frameless canvas) -->
+          <div class="gp-stage">
+            <!-- Empty Dropzone -->
+            <div id="upload-dropzone" class="dropzone">
+              <div class="dropzone-icon">
+                <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="3"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/>
+                  <path d="M21 15l-5-5L5 21"/>
+                </svg>
+              </div>
+              <h2>Drop a photo to start editing</h2>
+              <p>Supports <strong>JPG</strong>, <strong>JPEG</strong>, <strong>PNG</strong>, and <strong>WEBP</strong></p>
+              <div class="dropzone-actions">
+                <button type="button" class="btn btn-primary btn-pill" id="dropzone-browse-btn">Choose Photo</button>
+                <button type="button" class="btn btn-secondary btn-pill" id="dropzone-sample-btn">Load Sample Photo</button>
+              </div>
+            </div>
+
+            <!-- Active Photo Canvas with Corner Crop Brackets, 3x3 Grid & Top-Right X Remove -->
+            <div id="compare-stage" class="compare-stage hidden">
+              <div class="canvas-stage-frame">
+                <button type="button" class="stage-remove-x" id="stage-remove-x" title="Remove image" aria-label="Remove image">✕</button>
+
+                <div id="split-wrapper" class="split-wrapper checkerboard">
+                <img id="img-enhanced-split" class="compare-img" alt="Enhanced preview" />
+                <div id="split-overlay" class="split-overlay">
+                  <img id="img-original-split" class="compare-img" alt="Original preview" />
+                </div>
+
+                <!-- Google Photos corner framing brackets -->
+                <div class="crop-frame-overlay" aria-hidden="true">
+                  <span class="corner tl"></span>
+                  <span class="corner tr"></span>
+                  <span class="corner bl"></span>
+                  <span class="corner br"></span>
+                </div>
+
+                <!-- Rule-of-thirds 3x3 grid (visible in Crop / Straighten mode) -->
+                <div id="crop-grid" class="crop-grid hidden" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                  <span></span><span></span><span></span>
+                  <span></span><span></span><span></span>
+                </div>
+
+                <span class="badge-tag left">Original</span>
+                <span class="badge-tag right">Edited</span>
+                <div id="split-handle" class="split-handle" aria-label="Drag to compare">
+                  <span class="split-grip">⇔</span>
+                </div>
+                <input type="range" id="split-range" class="split-range-sr" min="0" max="100" value="50" aria-label="Comparison slider position" />
+              </div>
+
+                <!-- Side by Side Mode -->
+                <div id="side-wrapper" class="side-wrapper hidden">
+                  <figure class="side-card checkerboard">
+                    <figcaption>Original</figcaption>
+                    <img id="img-original-side" alt="Original image" />
+                  </figure>
+                  <figure class="side-card checkerboard">
+                    <figcaption>Edited</figcaption>
+                    <img id="img-enhanced-side" alt="Enhanced image" />
+                  </figure>
+                </div>
+              </div>
+
+              <div class="meta-bar" id="image-meta-bar">
+                <span id="meta-name">—</span>
+                <span id="meta-dims">—</span>
+                <span id="meta-size">—</span>
+                <span id="meta-time">—</span>
+                <span id="meta-alpha" class="pill-ok hidden">Transparent BG</span>
+                <button type="button" class="meta-action-btn" id="meta-change-btn">Change Photo</button>
+                <button type="button" class="meta-action-btn subtle" id="meta-batch-btn">+ Add Multiple (Batch)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Google Photos Bottom Control Deck -->
+          <div class="gp-dock">
+            <!-- PRECISION TICK-MARK RULER SCRUBBER (opens on active tool/filter) -->
+            <div id="gp-scrubber" class="gp-scrubber hidden">
+              <div class="scrubber-label-row">
+                <span id="scrubber-tool-name">Brightness</span>
+                <strong id="scrubber-tool-value">0</strong>
+              </div>
+              <div class="scrubber-row">
+                <span class="scrubber-icon" id="scrubber-tool-icon" aria-hidden="true">☀</span>
+                <div class="ruler-track">
+                  <div class="ruler-ticks" aria-hidden="true"></div>
+                  <div class="ruler-center-line" aria-hidden="true"></div>
+                  <div class="ruler-fill" id="ruler-fill" aria-hidden="true"></div>
+                  <input type="range" id="scrubber-range" min="-100" max="100" value="0" aria-label="Tool adjustment slider" />
+                </div>
+                <button type="button" class="icon-round" id="scrubber-reset-btn" title="Reset this adjustment">↺</button>
+              </div>
+              <div class="scrubber-done-row">
+                <button type="button" class="btn btn-primary btn-pill btn-done" id="scrubber-done-btn">Done</button>
+              </div>
+            </div>
+
+            <!-- SUB-PANEL: AUTO -->
+            <div class="gp-subpanel" data-gppane="auto">
+              <div class="gp-icon-strip">
+                <button type="button" class="gp-tool-tile" id="action-auto-enhance">
+                  <span class="tile-icon">✦</span>
+                  <span class="tile-label">Auto Enhance</span>
+                </button>
+                <button type="button" class="gp-tool-tile" id="action-auto-denoise-light">
+                  <span class="tile-icon">◌</span>
+                  <span class="tile-label">Denoise Light</span>
+                </button>
+                <button type="button" class="gp-tool-tile" id="action-auto-denoise-strong">
+                  <span class="tile-icon">◉</span>
+                  <span class="tile-label">Denoise Strong</span>
+                </button>
+                <button type="button" class="gp-tool-tile" id="action-auto-portrait">
+                  <span class="tile-icon">◐</span>
+                  <span class="tile-label">Portrait Light</span>
+                </button>
+                <button type="button" class="gp-tool-tile" id="action-auto-upscale">
+                  <span class="tile-icon">⤢</span>
+                  <span class="tile-label">Upscale 2×</span>
+                </button>
+                <button type="button" class="gp-tool-tile" id="action-auto-bg">
+                  <span class="tile-icon">◫</span>
+                  <span class="tile-label">Remove BG</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- SUB-PANEL: CROP & FRAMING -->
+            <div class="gp-subpanel" data-gppane="crop">
+              <div class="gp-icon-strip">
+                <button type="button" class="gp-tool-tile active" data-crop="full"><span class="tile-icon">▢</span><span class="tile-label">Original</span></button>
+                <button type="button" class="gp-tool-tile" data-crop="1:1"><span class="tile-icon">□</span><span class="tile-label">1:1</span></button>
+                <button type="button" class="gp-tool-tile" data-crop="4:3"><span class="tile-icon">▭</span><span class="tile-label">4:3</span></button>
+                <button type="button" class="gp-tool-tile" data-crop="16:9"><span class="tile-icon">▬</span><span class="tile-label">16:9</span></button>
+                <button type="button" class="gp-tool-tile" data-crop="3:2"><span class="tile-icon">▯</span><span class="tile-label">3:2</span></button>
+                <button type="button" class="gp-tool-tile" data-crop="center"><span class="tile-icon">⌖</span><span class="tile-label">Zoom 80%</span></button>
+                <button type="button" class="gp-tool-tile" id="crop-straighten-btn"><span class="tile-icon">⫶</span><span class="tile-label">Framing</span></button>
+                <button type="button" class="gp-tool-tile" data-rot-step="-90"><span class="tile-icon">↺</span><span class="tile-label">Rotate -90°</span></button>
+                <button type="button" class="gp-tool-tile" data-rot-step="90"><span class="tile-icon">↻</span><span class="tile-label">Rotate +90°</span></button>
+                <button type="button" class="gp-tool-tile" id="crop-flip-h-btn"><span class="tile-icon">⇆</span><span class="tile-label">Flip H</span></button>
+                <button type="button" class="gp-tool-tile" id="crop-flip-v-btn"><span class="tile-icon">⇅</span><span class="tile-label">Flip V</span></button>
+              </div>
+              <div class="gp-resize-row">
+                <span>Resize (px):</span>
+                <input type="number" id="ctrl-resize-w" min="8" max="8000" placeholder="Width" />
+                <span>×</span>
+                <input type="number" id="ctrl-resize-h" min="8" max="8000" placeholder="Height" />
+                <button type="button" class="btn btn-secondary btn-sm btn-pill" id="apply-resize-btn">Apply</button>
+              </div>
+            </div>
+
+            <!-- SUB-PANEL: ADJUST (Google Photos horizontal icon strip) -->
+            <div class="gp-subpanel active" data-gppane="adjust">
+              <div class="gp-icon-strip" id="adjust-strip"></div>
+            </div>
+
+            <!-- SUB-PANEL: ACTIONS (AI Tools & Noise Reduction) -->
+            <div class="gp-subpanel" data-gppane="actions">
+              <div class="gp-icon-strip">
+                <button type="button" class="gp-tool-tile" data-action-tool="denoise"><span class="tile-icon">◌</span><span class="tile-label">Noise Reduction</span></button>
+                <button type="button" class="gp-tool-tile" data-action-tool="sharpen"><span class="tile-icon">△</span><span class="tile-label">Unblur / Sharpen</span></button>
+                <button type="button" class="gp-tool-tile" id="action-ai-toggle"><span class="tile-icon">✦</span><span class="tile-label">AI Enhance</span></button>
+                <button type="button" class="gp-tool-tile" data-upscale-btn="1"><span class="tile-icon">1×</span><span class="tile-label">Original Size</span></button>
+                <button type="button" class="gp-tool-tile" data-upscale-btn="2"><span class="tile-icon">2×</span><span class="tile-label">Upscale 2×</span></button>
+                <button type="button" class="gp-tool-tile" data-upscale-btn="4"><span class="tile-icon">4×</span><span class="tile-label">Upscale 4×</span></button>
+                <button type="button" class="gp-tool-tile" id="action-bg-toggle"><span class="tile-icon">◫</span><span class="tile-label">Remove BG</span></button>
+                <button type="button" class="gp-tool-tile" data-action-tool="bg_sensitivity"><span class="tile-icon">◎</span><span class="tile-label">BG Sensitivity</span></button>
+              </div>
+            </div>
+
+            <!-- SUB-PANEL: FILTERS (Thumbnail strip with live preview + intensity dial) -->
+            <div class="gp-subpanel" data-gppane="filters">
+              <div class="gp-filter-strip" id="filter-strip"></div>
+            </div>
+
+            <!-- SUB-PANEL: EXPORT -->
+            <div class="gp-subpanel" data-gppane="export">
+              <div class="export-bar-inline">
+                <label>
+                  <span>Format</span>
+                  <select id="export-format">
+                    <option value="png">PNG (Lossless / Alpha)</option>
+                    <option value="webp">WEBP (Modern)</option>
+                    <option value="jpg">JPG</option>
+                    <option value="jpeg">JPEG</option>
+                  </select>
+                </label>
+                <label class="quality-inline">
+                  <span>Quality: <strong id="export-quality-val">92%</strong></span>
+                  <input type="range" id="export-quality" min="10" max="100" value="92" />
+                </label>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="export-strip-exif" checked />
+                  <span>Strip EXIF</span>
+                </label>
+                <button type="button" class="btn btn-primary btn-pill" id="download-btn" disabled>Download Image</button>
+              </div>
+            </div>
+
+            <!-- PRIMARY BOTTOM CATEGORY RAIL (Google Photos style) -->
+            <div class="gp-category-rail" role="tablist">
+              <button type="button" class="gp-cat-btn" data-gpcat="auto">Auto</button>
+              <button type="button" class="gp-cat-btn" data-gpcat="crop">Crop</button>
+              <button type="button" class="gp-cat-btn active" data-gpcat="adjust">Adjust</button>
+              <button type="button" class="gp-cat-btn" data-gpcat="actions">Actions</button>
+              <button type="button" class="gp-cat-btn" data-gpcat="filters">Filters</button>
+              <button type="button" class="gp-cat-btn" data-gpcat="export">Export</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. BATCH PROCESSING VIEW -->
+      <section id="view-batch" class="view">
+        <div class="section-header">
+          <div>
+            <h2>Batch Image Processing</h2>
+            <p>Upload multiple photos and apply one unified enhancement &amp; noise reduction recipe with ZIP export.</p>
+          </div>
+        </div>
+
+        <div class="batch-grid">
+          <div class="card glass-panel">
+            <h3>1. Select Images &amp; Recipe</h3>
+            <form id="batch-form" class="form-stack">
+              <label>
+                <span>Batch Name</span>
+                <input type="text" id="batch-name" value="Batch Enhancement" maxlength="80" />
+              </label>
+
+              <label class="batch-dropzone">
+                <input type="file" id="batch-files-input" multiple accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden />
+                <span class="batch-drop-text">Click to choose multiple images (JPG, JPEG, PNG, WEBP)</span>
+                <small id="batch-files-summary">No files selected yet</small>
+              </label>
+
+              <div class="row-2">
+                <label>
+                  <span>Output Format</span>
+                  <select id="batch-format">
+                    <option value="png">PNG</option>
+                    <option value="webp">WEBP</option>
+                    <option value="jpg">JPG</option>
+                    <option value="jpeg">JPEG</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Quality (%)</span>
+                  <input type="number" id="batch-quality" min="10" max="100" value="92" />
+                </label>
+              </div>
+
+              <div class="chip-grid cols-2">
+                <label class="checkbox-card"><input type="checkbox" id="batch-ai" checked /><span>AI Auto-Enhance</span></label>
+                <label class="checkbox-card"><input type="checkbox" id="batch-bg" /><span>Remove Background</span></label>
+              </div>
+
+              <div class="row-2">
+                <label>
+                  <span>Upscale</span>
+                  <select id="batch-upscale">
+                    <option value="1">1× Original</option>
+                    <option value="2">2× HD</option>
+                    <option value="4">4× Ultra</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Filter</span>
+                  <select id="batch-filter">
+                    <option value="none">None</option>
+                    <option value="honey">Honey</option>
+                    <option value="isla">Isla</option>
+                    <option value="clay">Clay</option>
+                    <option value="metro">Metro</option>
+                    <option value="vista">Vista</option>
+                    <option value="vivid">Vivid</option>
+                    <option value="warm">Warm</option>
+                    <option value="cool">Cool</option>
+                    <option value="vintage">Vintage</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-head"><span>Noise Reduction</span><output id="val-batch-denoise">25</output></div>
+                <input type="range" id="batch-denoise" min="0" max="100" value="25" />
+              </div>
+              <div class="slider-group">
+                <div class="slider-head"><span>Sharpening</span><output id="val-batch-sharpen">20</output></div>
+                <input type="range" id="batch-sharpen" min="0" max="100" value="20" />
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-full btn-pill" id="batch-submit-btn">Process Batch Queue</button>
+            </form>
+          </div>
+
+          <div class="card glass-panel">
+            <div class="card-header-row">
+              <h3>2. Batch Results &amp; Past Queues</h3>
+              <button type="button" class="btn btn-ghost btn-sm btn-pill" id="refresh-batches-btn">Refresh</button>
+            </div>
+            <div id="batch-latest-result" class="batch-latest hidden"></div>
+            <div id="batch-list" class="batch-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. IMAGE HISTORY VIEW -->
+      <section id="view-history" class="view">
+        <div class="section-header">
+          <div>
+            <h2>Image History</h2>
+            <p>Browse, reopen in the editor, download, or delete previously enhanced photos.</p>
+          </div>
+          <div class="toolbar-group">
+            <input type="search" id="history-search" placeholder="Search filename..." class="search-input" />
+            <select id="history-filter">
+              <option value="">All Sources</option>
+              <option value="single">Single Uploads</option>
+              <option value="batch">Batch Jobs</option>
+              <option value="sample">Samples</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm btn-pill" id="history-refresh-btn">Refresh</button>
+          </div>
+        </div>
+        <div id="history-grid" class="history-grid"></div>
+      </section>
+
+      <!-- 4. PROFILE VIEW -->
+      <section id="view-profile" class="view">
+        <div class="section-header">
+          <div>
+            <h2>User Profile Management</h2>
+            <p>Manage your personal information, export defaults, and account password.</p>
+          </div>
+        </div>
+
+        <div class="profile-grid">
+          <div class="card glass-panel">
+            <h3>Account Details</h3>
+            <div class="kpi-mini-row" id="profile-stats"></div>
+            <form id="profile-form" class="form-stack">
+              <label><span>Full Name</span><input type="text" id="prof-name" required minlength="2" maxlength="80" /></label>
+              <label><span>Email (read-only)</span><input type="email" id="prof-email" readonly /></label>
+              <label><span>Bio</span><textarea id="prof-bio" rows="3" maxlength="300" placeholder="Tell us about your editing workflow..."></textarea></label>
+              <div class="row-2">
+                <label>
+                  <span>Default Export Format</span>
+                  <select id="prof-format">
+                    <option value="png">PNG</option>
+                    <option value="webp">WEBP</option>
+                    <option value="jpg">JPG</option>
+                    <option value="jpeg">JPEG</option>
+                  </select>
+                </label>
+                <label><span>Default Quality (%)</span><input type="number" id="prof-quality" min="10" max="100" value="92" /></label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-pill">Save Profile Changes</button>
+            </form>
+          </div>
+
+          <div class="card glass-panel">
+            <h3>Change Password</h3>
+            <form id="password-form" class="form-stack">
+              <label><span>Current Password</span><input type="password" id="pw-current" required /></label>
+              <label><span>New Password (min. 6 chars)</span><input type="password" id="pw-new" required minlength="6" /></label>
+              <button type="submit" class="btn btn-secondary btn-pill">Update Password</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. ADMIN DASHBOARD VIEW -->
+      <section id="view-admin" class="view">
+        <div class="section-header">
+          <div>
+            <h2>Admin Dashboard</h2>
+            <p>Monitor platform activity, manage user accounts, and configure application settings.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm btn-pill" id="admin-refresh-btn">Refresh Metrics</button>
+        </div>
+
+        <div class="kpi-grid" id="admin-kpi-grid"></div>
+
+        <div class="admin-grid">
+          <div class="card glass-panel">
+            <h3>User Management</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>User</th><th>Role</th><th>Images</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="admin-users-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card glass-panel">
+            <h3>Application Settings</h3>
+            <form id="admin-settings-form" class="form-stack">
+              <div class="row-2">
+                <label><span>Max Upload (MB)</span><input type="number" id="set-max-mb" min="1" max="100" /></label>
+                <label><span>Max Batch Size</span><input type="number" id="set-max-batch" min="1" max="100" /></label>
+              </div>
+              <div class="row-2">
+                <label><span>Max Upscale Factor</span>
+                  <select id="set-max-upscale">
+                    <option value="1">1×</option>
+                    <option value="2">2×</option>
+                    <option value="4">4×</option>
+                  </select>
+                </label>
+                <label><span>Retention Days</span><input type="number" id="set-retention" min="1" max="3650" /></label>
+              </div>
+              <label>
+                <span>Allowed Formats</span>
+                <div class="chip-grid cols-4">
+                  <label class="checkbox-card"><input type="checkbox" name="set-fmt" value="jpg" /><span>JPG</span></label>
+                  <label class="checkbox-card"><input type="checkbox" name="set-fmt" value="jpeg" /><span>JPEG</span></label>
+                  <label class="checkbox-card"><input type="checkbox" name="set-fmt" value="png" /><span>PNG</span></label>
+                  <label class="checkbox-card"><input type="checkbox" name="set-fmt" value="webp" /><span>WEBP</span></label>
+                </div>
+              </label>
+              <div class="chip-grid cols-3">
+                <label class="checkbox-card"><input type="checkbox" id="set-ai-enabled" /><span>AI Enhance</span></label>
+                <label class="checkbox-card"><input type="checkbox" id="set-upscale-enabled" /><span>Upscaling</span></label>
+                <label class="checkbox-card"><input type="checkbox" id="set-bg-enabled" /><span>BG Removal</span></label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-pill">Save Platform Settings</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card glass-panel mt-md">
+          <h3>Recent Processing Activity</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Time</th><th>User</th><th>Action</th><th>Status</th><th>Duration</th><th>Details</th></tr>
+              </thead>
+              <tbody id="admin-logs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Processing Overlay -->
+  <div id="loading-overlay" class="loading-overlay hidden">
+    <div class="spinner"></div>
+    <span id="loading-text">Enhancing photo...</span>
+  </div>
+
+  <script src="static/app.js"></script>
+</body>
+</html>
