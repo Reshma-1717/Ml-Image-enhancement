@@ -103,3 +103,119 @@ Below is the complete set of 20 core features supported by the platform design:
 | WebP | `.webp` | Yes | Yes | Yes |
 
 > **Note:** For images processed with **Background Removal**, downloading as **PNG** or **WEBP** is recommended to preserve alpha transparency.
+
+---
+
+## System Architecture
+
+The platform follows a modular, layered web architecture that separates the responsive user interface, RESTful API layer, classical image processing engine, AI/ML inference workers, and persistent storage.
+
+```mermaid
+flowchart LR
+    U["User / Admin (Desktop, Tablet, Mobile)"] --> FE["Web Frontend (Responsive UI)"]
+    FE -->|"HTTPS / REST API"| API["Backend API Server (Auth, Profile, History, Admin)"]
+    API --> DB[("Database (Users, Jobs, History, Settings)")]
+    API --> STORE[("Object / File Storage (Original & Enhanced Images)")]
+    API --> PROC["Image Processing Engine (Brightness, Contrast, Color, Filters, Crop/Rotate)"]
+    API --> QUEUE["Background Job Queue (Batch & Heavy AI Tasks)"]
+    QUEUE --> AI["AI / ML Inference Service (Auto-Enhance, Upscaling, BG Removal, Denoising)"]
+    PROC --> STORE
+    AI --> STORE
+    AI --> DB
+```
+
+### Architectural Components
+
+- **Frontend Client:** Responsive single-page application offering drag-and-drop uploads, real-time preview controls, interactive before/after sliders, batch queues, history gallery, and the admin dashboard.
+- **Backend API Server:** Handles authentication, authorization (User vs. Admin roles), input validation, image metadata persistence, history queries, and job orchestration.
+- **Classical Image Processing Engine:** Executes fast, deterministic adjustments (brightness, contrast, saturation, temperature, color balance, sharpening, denoising, crop, rotate, resize, and filters).
+- **AI / ML Inference Service:** Runs deep learning pipelines for automatic image enhancement, super-resolution upscaling, and background segmentation/removal.
+- **Storage & Database:** Persists user profiles, role permissions, processing logs, history metadata, and application configuration alongside original and enhanced image artifacts.
+
+---
+
+## Processing Workflow
+
+```mermaid
+flowchart TD
+    A["Sign Up / Log In"] --> B["Upload Single or Multiple Images (JPG / JPEG / PNG / WEBP)"]
+    B --> C["Validate Format, Dimensions & File Size"]
+    C --> D["Preview Original Image"]
+    D --> E{"Choose Enhancement Mode"}
+    E -->|"Manual Controls"| F["Brightness, Contrast, Color, Sharpen, Denoise, Filters, Crop & Rotate"]
+    E -->|"AI Tools"| G["AI Enhance / Upscale / Background Removal"]
+    F --> H["Generate Enhanced Output"]
+    G --> H
+    H --> I["Before & After Comparison View"]
+    I -->|"Adjust Again"| E
+    I -->|"Satisfied"| J["Save to Image History"]
+    J --> K["Select Format & Quality Settings"]
+    K --> L["Download Enhanced Image(s)"]
+```
+
+### Recommended Processing Order
+
+When chaining multiple adjustments together in a single pipeline, applying operations in this order helps preserve visual quality:
+
+1. **Crop, Rotate & Resize** — Establish target framing and geometry.
+2. **Noise Reduction** — Clean grain and compression artifacts before boosting detail.
+3. **Background Removal** *(optional)* — Isolate foreground subject cleanly.
+4. **AI Enhancement / Upscaling** — Reconstruct global tone and higher resolution.
+5. **Brightness, Contrast & Color Balance** — Fine-tune exposure, saturation, and temperature.
+6. **Image Filters** — Apply optional stylistic color grading.
+7. **Image Sharpening** — Apply crisp final edge definition before encoding.
+
+---
+
+## Recommended Technology Stack
+
+Since this repository defines the platform blueprint, the stack below represents the recommended implementation technologies for each layer:
+
+| Layer | Recommended Options | Purpose |
+|:------|:--------------------|:--------|
+| **Frontend** | React / Next.js + TypeScript, Tailwind CSS | Responsive web UI, editor controls, comparison slider, admin dashboard |
+| **Backend API** | FastAPI (Python) or Flask / Django REST | REST endpoints, authentication, validation, orchestration |
+| **Image Processing** | OpenCV, Pillow (PIL), NumPy, scikit-image | Brightness, contrast, color balance, sharpening, denoising, crop/rotate, filters |
+| **AI / ML Models** | PyTorch / ONNX Runtime, Real-ESRGAN (upscaling), rembg / U²-Net (background removal), Zero-DCE / Restormer (enhancement & denoising) | Automated quality improvement, super-resolution, foreground segmentation |
+| **Task Queue** | Celery + Redis | Asynchronous batch processing and GPU/CPU-intensive AI jobs |
+| **Database** | PostgreSQL or SQLite (development) | Users, roles, image history records, job logs, app settings |
+| **Authentication** | JWT (access/refresh tokens) + bcrypt/Argon2 | Secure registration, login, logout, and RBAC |
+| **Storage** | Local filesystem (dev) / S3-compatible object storage (prod) | Original and enhanced image files |
+| **Deployment** | Docker & Docker Compose, Nginx | Reproducible environments, reverse proxy, TLS termination |
+
+---
+
+## Planned Project Structure
+
+```text
+Ml-Image-enhancement/
+├── backend/
+│   ├── app/
+│   │   ├── api/                 # Route handlers (auth, users, images, batch, history, admin)
+│   │   ├── core/                # Config, security, JWT helpers, logging
+│   │   ├── models/              # Database models (User, ImageRecord, BatchJob, AppSetting)
+│   │   ├── schemas/             # Request/response validation schemas
+│   │   ├── services/
+│   │   │   ├── image_ops.py     # Brightness, contrast, color, sharpen, denoise, filters, crop/rotate
+│   │   │   ├── ai_enhance.py    # AI enhancement, upscaling, background removal pipelines
+│   │   │   ├── batch.py         # Multi-image batch processing orchestration
+│   │   │   └── storage.py       # Image upload, retrieval, cleanup, and export
+│   │   ├── workers/             # Async background task definitions
+│   │   └── main.py              # API application entry point
+│   ├── tests/                   # Unit and integration tests
+│   └── requirements.txt         # Python dependencies
+├── frontend/
+│   ├── src/
+│   │   ├── components/          # Reusable UI (Uploader, CompareSlider, Controls, Navbar)
+│   │   ├── pages/               # Auth, Profile, Editor, Batch, History, Admin Dashboard
+│   │   ├── services/            # API client helpers
+│   │   ├── hooks/               # Custom state and upload hooks
+│   │   └── styles/              # Responsive styling and themes
+│   ├── package.json
+│   └── tsconfig.json
+├── docs/                        # Additional architecture notes and screenshots
+├── docker-compose.yml           # Local multi-service setup blueprint
+├── .env.example                 # Environment variable template
+├── .gitignore
+└── README.md
+```
