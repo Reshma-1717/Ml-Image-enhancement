@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Lumina Studio — Smart AI Photo Editing &amp; Enhancement</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="static/css/style.css" />
   <link rel="stylesheet" href="static/css/auth.css" />
   <link rel="stylesheet" href="static/css/editor.css" />
@@ -35,11 +38,21 @@
       <!-- LEFT SIDE: Hero + Camera 9-Photo 3s Showcase -->
       <div class="landing-showcase">
         <div class="showcase-header">
+          <div class="hero-eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>AI Photography &amp; Enhancement Studio</span>
+          </div>
           <h1 class="hero-title">Image Enhancement</h1>
           <p class="hero-subtitle">
             Precision adjustments, edge-preserving <strong>Noise Reduction</strong>,
             super-resolution upscaling, and background removal.
           </p>
+          <div class="hero-chips" aria-label="Key capabilities">
+            <span class="hero-chip">Noise Reduction</span>
+            <span class="hero-chip">4× Upscaling</span>
+            <span class="hero-chip">BG Removal</span>
+            <span class="hero-chip">16 Studio Filters</span>
+          </div>
         </div>
 
         <div class="camera-stage">
@@ -208,7 +221,7 @@
         </p>
         <label>
           <span>6-Digit Verification Code</span>
-          <input type="text" id="forgot-otp" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" autocomplete="one-time-code" />
+          <input type="text" id="forgot-otp" class="otp-input" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" autocomplete="one-time-code" />
         </label>
         <label>
           <span>New Password (min. 6 chars)</span>
@@ -334,12 +347,10 @@
           <div class="gp-stage">
             <!-- Empty Dropzone -->
             <div id="upload-dropzone" class="dropzone">
-              <div class="dropzone-icon">
-                <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="3" width="18" height="18" rx="3"/>
-                  <circle cx="8.5" cy="8.5" r="1.5"/>
-                  <path d="M21 15l-5-5L5 21"/>
-                </svg>
+              <div class="dropzone-preview-strip" aria-hidden="true">
+                <img src="static/assets/images/slide-1.jpg" alt="" class="dz-thumb left" />
+                <img src="static/assets/images/slide-2.jpg" alt="" class="dz-thumb center" />
+                <img src="static/assets/images/slide-3.jpg" alt="" class="dz-thumb right" />
               </div>
               <h2>Drop a photo to start editing</h2>
               <p>Supports <strong>JPG</strong>, <strong>JPEG</strong>, <strong>PNG</strong>, and <strong>WEBP</strong></p>
