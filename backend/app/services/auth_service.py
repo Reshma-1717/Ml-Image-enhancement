@@ -163,13 +163,17 @@ async def register_user(data: UserRegister) -> dict:
     """
     Register a new user with an email address and password.
 
-    The password is hashed before it is stored in MongoDB.
+    The password is securely hashed using Argon2id before
+    the account is saved in MongoDB.
+
+    Registration does not automatically log the user in.
+    The user must sign in separately after successful registration.
     """
 
     users = get_user_collection()
     normalized_email = str(data.email).lower().strip()
 
-    # Check whether the email already belongs to an account.
+    # Prevent registration with an email that already exists.
     existing_user = await users.find_one({
         "email": normalized_email
     })
@@ -177,9 +181,10 @@ async def register_user(data: UserRegister) -> dict:
     if existing_user:
         raise ValueError("An account with this email already exists.")
 
-    # Convert the password into a secure Argon2id hash.
+    # Never store the original password in the database.
     password_hash = hash_password(data.password)
 
+    # Create a standard user account.
     user_document = create_user_document(
         name=data.name,
         email=normalized_email,
@@ -188,25 +193,19 @@ async def register_user(data: UserRegister) -> dict:
     )
 
     try:
-        result = await users.insert_one(user_document)
+        await users.insert_one(user_document)
 
     except DuplicateKeyError as error:
-        # The unique MongoDB email index protects against
+        # The unique email index also protects against
         # simultaneous registration requests.
         raise ValueError(
             "An account with this email already exists."
         ) from error
 
-    user_document["_id"] = result.inserted_id
-
-    # Automatically create a login session after registration.
-    tokens = await create_user_session(user_document)
-
     return {
-        "user": format_user_response(user_document),
-        "tokens": tokens,
+        "message": "Account registered successfully.",
+        "email": normalized_email,
     }
-
 
 # ------------------------------------------------------------------
 # EMAIL/PASSWORD LOGIN
