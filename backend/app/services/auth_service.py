@@ -10,6 +10,7 @@ This module contains the business logic for:
 5. Refresh-token session management.
 6. Refresh-token rotation.
 7. Logout through session revocation.
+8. Secure password-reset email delivery and verification.
 
 API routes call these functions rather than implementing
 authentication logic themselves.
@@ -207,6 +208,7 @@ async def register_user(data: UserRegister) -> dict:
         "email": normalized_email,
     }
 
+
 # ------------------------------------------------------------------
 # EMAIL/PASSWORD LOGIN
 # ------------------------------------------------------------------
@@ -231,7 +233,8 @@ async def login_user(data: UserLogin) -> dict:
 
     stored_password_hash = user.get("password_hash")
 
-    # Google-only accounts must use Google sign-in.
+    # Google-only accounts must use Google sign-in until
+    # they establish a local password through password reset.
     if not stored_password_hash:
         raise ValueError(
             "This account uses Google authentication. "
@@ -532,7 +535,6 @@ async def logout_user(refresh_token: str) -> dict:
     }
 
 
-
 # ------------------------------------------------------------------
 # USER PROFILE MANAGEMENT
 # ------------------------------------------------------------------
@@ -623,7 +625,7 @@ async def change_user_password(
 
     The current password must be verified before a new Argon2id
     password hash is stored. Google-only accounts cannot use this
-    endpoint until a separate password-linking flow is implemented.
+    endpoint until they establish a local password.
     """
 
     user_id = current_user.get("_id")
@@ -765,19 +767,22 @@ async def request_password_reset(email: str) -> None:
     """
     Generate a short-lived password-reset token and email its link.
 
-    Only a SHA-256 hash of the token is stored in MongoDB. The raw
-    token is sent to the user's email and is never stored in the DB.
+    Only a SHA-256 hash of the token is stored in MongoDB.
+    Both regular and Google-registered users can request reset links.
+
+    The API does not reveal whether an email address has an account.
     """
 
     normalized_email = email.lower().strip()
 
-    # Return without revealing whether an account exists.
     user = await get_user_collection().find_one({
         "email": normalized_email,
         "is_active": True,
     })
 
-    if not user or not user.get("password_hash"):
+    # Do not reveal whether an account exists.
+    # Google-only users are also eligible for password-reset emails.
+    if not user:
         return
 
     raw_token = secrets.token_urlsafe(48)
@@ -810,9 +815,12 @@ async def request_password_reset(email: str) -> None:
     })
 
     frontend_url = os.getenv("FRONTEND_URL", "").rstrip("/")
-    reset_link = f"{frontend_url}/reset-password?token={raw_token}"
 
-    # SMTP is synchronous, so run it in a worker thread rather than
+    # The frontend is a single-page application.
+    # Open its main page and let JavaScript read the reset token.
+    reset_link = f"{frontend_url}/?token={raw_token}"
+
+        # SMTP is synchronous, so run it in a worker thread rather than
     # blocking FastAPI's asynchronous event loop.
     try:
         await run_in_threadpool(
@@ -820,8 +828,16 @@ async def request_password_reset(email: str) -> None:
             normalized_email,
             reset_link,
         )
-    except Exception:
-        # Invalidate the token if delivery failed.
+
+    except Exception as error:
+        # Print the actual SMTP failure for debugging.
+        # Never print passwords or reset tokens.
+        print(
+            f"[PASSWORD RESET EMAIL ERROR] "
+            f"{type(error).__name__}: {error}"
+        )
+
+        # Invalidate the reset token because email delivery failed.
         await reset_collection.update_one(
             {
                 "token_hash": token_hash,
@@ -833,9 +849,9 @@ async def request_password_reset(email: str) -> None:
                 }
             },
         )
+
+        # Pass the error to the API route.
         raise
-
-
 # ------------------------------------------------------------------
 # RESET PASSWORD USING EMAIL TOKEN
 # ------------------------------------------------------------------
@@ -844,8 +860,12 @@ async def reset_user_password(token: str, new_password: str) -> None:
     """
     Validate a reset token and replace the account's password.
 
-    The token must exist, be unused, and not be expired. Its database
-    record is marked used before the password update to prevent reuse.
+    The token must exist, be unused, and not be expired.
+    Its database record is marked used before the password update
+    to prevent the same reset link from being reused.
+
+    Google-only accounts can use this verified email flow to
+    establish their first local password.
     """
 
     if len(new_password) < 8:
@@ -886,17 +906,27 @@ async def reset_user_password(token: str, new_password: str) -> None:
         raise ValueError("Invalid password-reset account.")
 
     users = get_user_collection()
+
     user = await users.find_one({
         "_id": ObjectId(user_id),
         "is_active": True,
     })
 
-    if not user or not user.get("password_hash"):
+    # A verified reset link can also establish a local password
+    # for an account that previously used Google authentication only.
+    if not user:
         raise ValueError("Password reset is unavailable for this account.")
+
+    # Preserve existing authentication methods and add local login.
+    # For example, a Google-only account becomes ["google", "local"].
+    providers = get_auth_providers(user)
+
+    if "local" not in providers:
+        providers.append("local")
 
     new_password_hash = hash_password(new_password)
 
-    await users.update_one(
+    result = await users.update_one(
         {
             "_id": user["_id"],
             "is_active": True,
@@ -904,10 +934,17 @@ async def reset_user_password(token: str, new_password: str) -> None:
         {
             "$set": {
                 "password_hash": new_password_hash,
+                "auth_providers": providers,
+                "auth_provider": "+".join(providers),
                 "updated_at": now,
             }
         },
     )
+
+    if result.modified_count != 1:
+        raise ValueError(
+            "Password could not be reset. Please request a new reset link."
+        )
 
     # Revoke all existing refresh sessions after a password reset.
     # This forces the user to authenticate again on their devices.

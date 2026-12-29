@@ -157,18 +157,11 @@
               New to Lumina Studio?
               <button type="button" class="link-btn" data-switch-auth="register">Create Account</button>
             </div>
-
-            <div class="demo-creds">
-              <div class="demo-buttons">
-                <button type="button" class="btn btn-ghost btn-sm btn-pill" id="fill-admin-btn">Admin Access</button>
-              </div>
-            </div>
-          </form>
-
+            </form>
           <form id="register-form" class="auth-form hidden">
             <label>
               <span>Full Name</span>
-              <input type="text" id="reg-name" required minlength="2" placeholder="Jahnavi Jampani" autocomplete="name" />
+              <input type="text" id="reg-name" required minlength="2" placeholder="John Doe" autocomplete="name" />
             </label>
             <label>
               <span>Email Address</span>
@@ -177,7 +170,7 @@
             <label>
               <span>Password</span>
               <div class="password-wrap">
-                <input type="password" id="reg-password" required minlength="6" placeholder="At least 6 characters" autocomplete="new-password" />
+                <input type="password" id="reg-password" required minlength="8" placeholder="At least 8 characters" autocomplete="new-password" />
                 <button type="button" class="pw-toggle" data-toggle-pw="reg-password">Show</button>
               </div>
             </label>
@@ -192,101 +185,155 @@
     </div>
   </section>
 
-  <!-- FORGOT PASSWORD MODAL (Real-time OTP Reset) -->
-  <div id="forgot-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="forgot-modal-title">
-    <div class="modal-card glass-panel">
-      <div class="modal-head">
-        <div class="modal-title-row">
-          <h3 id="forgot-modal-title">Reset your password</h3>
-        </div>
-        <button type="button" class="icon-btn" id="close-forgot-modal" aria-label="Close">✕</button>
+  
+<!-- FORGOT PASSWORD MODAL — Backend Email-Link Password Reset -->
+<div
+  id="forgot-modal"
+  class="modal-backdrop hidden"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="forgot-modal-title"
+>
+  <div class="modal-card glass-panel">
+
+    <div class="modal-head">
+      <div class="modal-title-row">
+        <h3 id="forgot-modal-title">Reset your password</h3>
       </div>
 
-      <!-- Step 1: Request 6-digit OTP -->
-      <form id="forgot-step1-form" class="form-stack">
-        <p class="helper-text">Enter the email address for your account to receive a real-time 6-digit verification code.</p>
-        <label>
-          <span>Registered Email</span>
-          <input type="email" id="forgot-email" required placeholder="name@example.com" autocomplete="email" />
-        </label>
-        <button type="submit" class="btn btn-primary btn-full btn-pill" id="forgot-send-btn">Send Reset Code</button>
-      </form>
-
-      <!-- Step 2: Verify OTP & Set New Password -->
-      <form id="forgot-step2-form" class="form-stack hidden">
-        <div id="forgot-otp-banner" class="otp-banner hidden"></div>
-        <p class="helper-text">
-          Enter the 6-digit code sent to <strong id="forgot-email-display"></strong>
-          (<span id="forgot-timer">10:00</span> left).
-        </p>
-        <label>
-          <span>6-Digit Verification Code</span>
-          <input type="text" id="forgot-otp" class="otp-input" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" autocomplete="one-time-code" />
-        </label>
-        <label>
-          <span>New Password (min. 6 chars)</span>
-          <div class="password-wrap">
-            <input type="password" id="forgot-new-password" required minlength="6" placeholder="Create new password" autocomplete="new-password" />
-            <button type="button" class="pw-toggle" data-toggle-pw="forgot-new-password">Show</button>
-          </div>
-        </label>
-        <label>
-          <span>Confirm New Password</span>
-          <input type="password" id="forgot-confirm-password" required minlength="6" placeholder="Re-enter new password" autocomplete="new-password" />
-        </label>
-        <button type="submit" class="btn btn-primary btn-full btn-pill" id="forgot-reset-btn">Verify &amp; Reset Password</button>
-        <div class="auth-switch-note">
-          Didn't get it?
-          <button type="button" class="link-btn" id="forgot-resend-btn">Resend code</button>
-          ·
-          <button type="button" class="link-btn" id="forgot-change-email-btn">Change email</button>
-        </div>
-      </form>
+      <button
+        type="button"
+        class="icon-btn"
+        id="close-forgot-modal"
+        aria-label="Close"
+      >✕</button>
     </div>
+
+    <!-- STEP 1: Request a secure password-reset link -->
+    <form id="forgot-step1-form" class="form-stack">
+
+      <p class="helper-text">
+        Enter your registered email address. If an account exists,
+        you will receive a secure password-reset link.
+      </p>
+
+      <label>
+        <span>Registered Email</span>
+        <input
+          type="email"
+          id="forgot-email"
+          required
+          placeholder="name@example.com"
+          autocomplete="email"
+        />
+      </label>
+
+      <button
+        type="submit"
+        class="btn btn-primary btn-full btn-pill"
+        id="forgot-send-btn"
+      >
+        Send Reset Link
+      </button>
+
+    </form>
+
+    <!-- STEP 2: Set a new password using the email reset token -->
+    <form id="forgot-step2-form" class="form-stack hidden">
+
+      <p class="helper-text" id="forgot-reset-instructions">
+        Create a new password for your Lumina Studio account.
+      </p>
+
+      <label>
+        <span>New Password (8–128 characters)</span>
+
+        <div class="password-wrap">
+          <input
+            type="password"
+            id="forgot-new-password"
+            required
+            minlength="8"
+            maxlength="128"
+            placeholder="Create new password"
+            autocomplete="new-password"
+          />
+
+          <button
+            type="button"
+            class="pw-toggle"
+            data-toggle-pw="forgot-new-password"
+          >Show</button>
+        </div>
+      </label>
+
+      <label>
+        <span>Confirm New Password</span>
+
+        <input
+          type="password"
+          id="forgot-confirm-password"
+          required
+          minlength="8"
+          maxlength="128"
+          placeholder="Re-enter new password"
+          autocomplete="new-password"
+        />
+      </label>
+
+      <button
+        type="submit"
+        class="btn btn-primary btn-full btn-pill"
+        id="forgot-reset-btn"
+      >
+        Reset Password
+      </button>
+
+    </form>
+
   </div>
+</div>
+
 
   <!-- GOOGLE SIGN-IN MODAL -->
-  <div id="google-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="google-modal-title">
-    <div class="modal-card glass-panel">
-      <div class="modal-head">
-        <div class="modal-title-row">
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
-            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
-            <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
-            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
-          </svg>
-          <h3 id="google-modal-title">Sign in with Google</h3>
-        </div>
-        <button type="button" class="icon-btn" id="close-google-modal" aria-label="Close">✕</button>
+<div
+  id="google-modal"
+  class="modal-backdrop hidden"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="google-modal-title"
+>
+  <div class="modal-card glass-panel">
+    <div class="modal-head">
+      <div class="modal-title-row">
+        <!-- Existing Google logo can be retained here. -->
+        <h3 id="google-modal-title">Sign in with Google</h3>
       </div>
-      <p class="helper-text">
-        Local preview mode: pick an account below or enter any Google email to sign in instantly.
-      </p>
-      <div class="google-presets">
-        <button type="button" class="google-account-row" data-g-name="Jahnavi Jampani" data-g-email="jahnavijampani@gmail.com">
-          <span class="avatar-circle">J</span>
-          <div><strong>Jahnavi Jampani</strong><small>jahnavijampani@gmail.com</small></div>
-        </button>
-        <button type="button" class="google-account-row" data-g-name="Reshma Kodavali" data-g-email="reshmakodavali@gmail.com">
-          <span class="avatar-circle">R</span>
-          <div><strong>Reshma Kodavali</strong><small>reshmakodavali@gmail.com</small></div>
-        </button>
-      </div>
-      <div class="auth-divider"><span>or use another Google account</span></div>
-      <form id="google-form" class="form-stack">
-        <label>
-          <span>Full Name</span>
-          <input type="text" id="google-name" required minlength="2" placeholder="Your Name" />
-        </label>
-        <label>
-          <span>Google Email</span>
-          <input type="email" id="google-email" required placeholder="you@gmail.com" />
-        </label>
-        <button type="submit" class="btn btn-primary btn-full btn-pill">Continue as Google User</button>
-      </form>
+
+      <button
+        type="button"
+        class="icon-btn"
+        id="close-google-modal"
+        aria-label="Close"
+      >
+        ✕
+      </button>
     </div>
+
+    <p class="helper-text">
+      Sign in securely using your Google account.
+    </p>
+
+    <!-- Google Identity Services renders its official sign-in button here. -->
+    <div
+      id="google-signin-button"
+      style="display: flex; justify-content: center; min-height: 44px;"
+    ></div>
+
+    <p class="helper-text" id="google-signin-status" role="status"></p>
   </div>
+</div>
+         
 
   <!-- MAIN APPLICATION SHELL -->
   <div id="app-shell" class="app-shell hidden">
@@ -804,6 +851,8 @@
   <script src="static/js/auth/auth-ui.js"></script>
   <script src="static/js/auth/login.js"></script>
   <script src="static/js/auth/register.js"></script>
+  <!-- Official Google Identity Services library. -->
+<script src="https://accounts.google.com/gsi/client"></script>
   <script src="static/js/auth/google-auth.js"></script>
   <script src="static/js/auth/forgot-password.js"></script>
   <script src="static/js/editor/image-preview.js"></script>

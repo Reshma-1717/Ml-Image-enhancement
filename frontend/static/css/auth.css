@@ -210,7 +210,17 @@
   padding: 0.48rem; border-radius: 999px; font-weight: 600; font-size: 0.84rem; cursor: pointer;
 }
 .tab-btn.active { background: #ffffff; color: var(--text); box-shadow: 0 2px 8px rgba(58, 32, 16, 0.08); }
-.auth-form { display: flex; flex-direction: column; gap: 0.9rem; }
+/* Keep authentication forms hidden unless selected by the active tab. */
+.auth-form {
+  display: none;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+/* Show only the form selected by the Sign In / Create Account tabs. */
+.auth-form:not(.hidden) {
+  display: flex;
+}
 .auth-switch-note { text-align: center; font-size: 0.82rem; color: var(--text-muted); }
 .demo-creds { border-top: 1px solid var(--border); padding-top: 0.85rem; text-align: center; }
 .demo-buttons { display: flex; gap: 0.5rem; justify-content: center; }
