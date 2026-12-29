@@ -12,7 +12,10 @@ This module exposes HTTP endpoints for:
 The authentication service contains the actual business logic.
 """
 
-from fastapi import APIRouter, HTTPException, status
+
+from fastapi import APIRouter, HTTPException, status, Depends, Body
+
+from app.api.dependencies import get_current_user
 
 from app.schemas.auth import (
     UserRegister,
@@ -28,6 +31,11 @@ from app.services.auth_service import (
     google_login,
     refresh_access_token,
     logout_user,
+    get_user_profile,
+    update_user_profile,
+    change_user_password,
+    request_password_reset,
+    reset_user_password,
 )
 
 
@@ -134,5 +142,154 @@ async def logout(data: LogoutRequest):
     except ValueError as error:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(error),
+        ) from error
+
+
+
+# ------------------------------------------------------------------
+# AUTHENTICATED USER PROFILE
+# ------------------------------------------------------------------
+
+@router.get("/me")
+async def get_my_profile(
+    current_user: dict = Depends(get_current_user),
+):
+    """Return the profile of the currently authenticated user."""
+
+    try:
+        return await get_user_profile(current_user)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+
+@router.patch("/me")
+async def update_my_profile(
+    data: dict = Body(...),
+    current_user: dict = Depends(get_current_user),
+):
+    """Update the authenticated user's display name."""
+
+    name = data.get("name")
+
+    if not isinstance(name, str):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A valid name is required.",
+        )
+
+    try:
+        return await update_user_profile(current_user, name)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+
+
+# ------------------------------------------------------------------
+# AUTHENTICATED PASSWORD CHANGE
+# ------------------------------------------------------------------
+
+@router.post("/change-password")
+async def change_password(
+    data: dict = Body(...),
+    current_user: dict = Depends(get_current_user),
+):
+    """Change the password after verifying the current password."""
+
+    current_password = data.get("current_password")
+    new_password = data.get("new_password")
+
+    if not isinstance(current_password, str) or not isinstance(new_password, str):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Current password and new password are required.",
+        )
+
+    try:
+        return await change_user_password(
+            current_user=current_user,
+            current_password=current_password,
+            new_password=new_password,
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+
+
+# ------------------------------------------------------------------
+# FORGOT PASSWORD
+# ------------------------------------------------------------------
+
+@router.post("/forgot-password")
+async def forgot_password(data: dict = Body(...)):
+    """
+    Request a password-reset email.
+
+    The response does not reveal whether the supplied email belongs
+    to an account, protecting users against account enumeration.
+    """
+
+    email = data.get("email")
+
+    if not isinstance(email, str) or "@" not in email:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please provide a valid email address.",
+        )
+
+    try:
+        await request_password_reset(email)
+
+        return {
+            "message": (
+                "If an eligible account exists, "
+                "a password-reset link will be sent to its email address."
+            )
+        }
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password-reset email service is temporarily unavailable.",
+        ) from error
+
+
+# ------------------------------------------------------------------
+# RESET PASSWORD
+# ------------------------------------------------------------------
+
+@router.post("/reset-password")
+async def reset_password(data: dict = Body(...)):
+    """Set a new password using a valid email-reset token."""
+
+    token = data.get("token")
+    new_password = data.get("new_password")
+
+    if not isinstance(token, str) or not isinstance(new_password, str):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Reset token and new password are required.",
+        )
+
+    try:
+        await reset_user_password(token, new_password)
+
+        return {
+            "message": "Password has been reset successfully. Please log in again."
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
         ) from error

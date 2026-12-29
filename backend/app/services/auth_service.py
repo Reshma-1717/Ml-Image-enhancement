@@ -15,7 +15,13 @@ API routes call these functions rather than implementing
 authentication logic themselves.
 """
 
-from datetime import datetime, timezone
+import os
+import secrets
+import hashlib
+import smtplib
+
+from datetime import datetime, timezone, timedelta
+from email.message import EmailMessage
 
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
@@ -525,3 +531,395 @@ async def logout_user(refresh_token: str) -> dict:
     return {
         "message": "Logged out successfully."
     }
+
+
+
+# ------------------------------------------------------------------
+# USER PROFILE MANAGEMENT
+# ------------------------------------------------------------------
+
+async def get_user_profile(current_user: dict) -> dict:
+    """
+    Retrieve the latest profile information for the authenticated user.
+
+    Fetching the user again ensures that the response reflects the
+    latest database values rather than relying on an old token payload.
+    """
+
+    user_id = current_user.get("_id")
+
+    if not user_id:
+        raise ValueError("Authenticated user information is unavailable.")
+
+    user = await get_user_collection().find_one({"_id": user_id})
+
+    if not user or not user.get("is_active", False):
+        raise ValueError("User account is unavailable.")
+
+    return {
+        "user": format_user_response(user),
+        "auth_providers": get_auth_providers(user),
+        "created_at": user.get("created_at"),
+        "updated_at": user.get("updated_at"),
+    }
+
+
+async def update_user_profile(current_user: dict, name: str) -> dict:
+    """
+    Update the display name of the authenticated user.
+
+    Only the name is editable through this endpoint. Email and role
+    are intentionally excluded to protect account identity and access.
+    """
+
+    user_id = current_user.get("_id")
+    normalized_name = name.strip()
+
+    if not user_id:
+        raise ValueError("Authenticated user information is unavailable.")
+
+    if not normalized_name:
+        raise ValueError("Name cannot be empty.")
+
+    if len(normalized_name) > 100:
+        raise ValueError("Name cannot exceed 100 characters.")
+
+    users = get_user_collection()
+
+    result = await users.update_one(
+        {
+            "_id": user_id,
+            "is_active": True,
+        },
+        {
+            "$set": {
+                "name": normalized_name,
+                "updated_at": datetime.now(timezone.utc),
+            }
+        },
+    )
+
+    if result.matched_count != 1:
+        raise ValueError("User account is unavailable.")
+
+    updated_user = await users.find_one({"_id": user_id})
+
+    return {
+        "message": "Profile updated successfully.",
+        "user": format_user_response(updated_user),
+    }
+
+
+# ------------------------------------------------------------------
+# CHANGE ACCOUNT PASSWORD
+# ------------------------------------------------------------------
+
+async def change_user_password(
+    current_user: dict,
+    current_password: str,
+    new_password: str,
+) -> dict:
+    """
+    Change the password of an authenticated local account.
+
+    The current password must be verified before a new Argon2id
+    password hash is stored. Google-only accounts cannot use this
+    endpoint until a separate password-linking flow is implemented.
+    """
+
+    user_id = current_user.get("_id")
+
+    if not user_id:
+        raise ValueError("Authenticated user information is unavailable.")
+
+    if len(new_password) < 8:
+        raise ValueError("New password must contain at least 8 characters.")
+
+    if len(new_password) > 128:
+        raise ValueError("New password cannot exceed 128 characters.")
+
+    if current_password == new_password:
+        raise ValueError("New password must be different from the current password.")
+
+    users = get_user_collection()
+    user = await users.find_one({
+        "_id": user_id,
+        "is_active": True,
+    })
+
+    if not user:
+        raise ValueError("User account is unavailable.")
+
+    stored_hash = user.get("password_hash")
+
+    # A Google-only account has no local password to verify.
+    if not stored_hash:
+        raise ValueError(
+            "This account uses Google authentication and has no local password."
+        )
+
+    if not verify_password(current_password, stored_hash):
+        raise ValueError("Current password is incorrect.")
+
+    # Hash the new password before saving it. Never store plain text.
+    new_password_hash = hash_password(new_password)
+
+    result = await users.update_one(
+        {
+            "_id": user_id,
+            "password_hash": stored_hash,
+            "is_active": True,
+        },
+        {
+            "$set": {
+                "password_hash": new_password_hash,
+                "updated_at": datetime.now(timezone.utc),
+            }
+        },
+    )
+
+    # The hash condition prevents overwriting a password changed
+    # concurrently by another request.
+    if result.modified_count != 1:
+        raise ValueError(
+            "Password could not be changed. Please try again."
+        )
+
+    return {
+        "message": "Password changed successfully."
+    }
+
+
+# ------------------------------------------------------------------
+# PASSWORD RESET EMAIL DELIVERY
+# ------------------------------------------------------------------
+
+def send_password_reset_email(email: str, reset_link: str) -> None:
+    """
+    Send a password-reset link using the configured SMTP email account.
+
+    SMTP credentials are read from environment variables. They are
+    never stored in source code or returned through an API response.
+    """
+
+    smtp_host = os.getenv("SMTP_HOST")
+    smtp_port = int(os.getenv("SMTP_PORT", "587"))
+    smtp_username = os.getenv("SMTP_USERNAME")
+    smtp_password = os.getenv("SMTP_PASSWORD")
+    sender_email = os.getenv("SMTP_FROM_EMAIL")
+    frontend_url = os.getenv("FRONTEND_URL")
+
+    if not all([
+        smtp_host,
+        smtp_username,
+        smtp_password,
+        sender_email,
+        frontend_url,
+    ]):
+        raise RuntimeError(
+            "Password-reset email is not configured. "
+            "Please configure the SMTP environment variables."
+        )
+
+    message = EmailMessage()
+    message["Subject"] = "Reset your Lumina Studio password"
+    message["From"] = sender_email
+    message["To"] = email
+
+    message.set_content(
+        f"""
+Hello,
+
+We received a request to reset your Lumina Studio password.
+
+Use the following link to create a new password:
+
+{reset_link}
+
+This link expires in 15 minutes and can only be used once.
+
+If you did not request this change, you can safely ignore this email.
+
+Lumina Studio Team
+"""
+    )
+
+    # Port 465 uses implicit SSL; other configured ports use STARTTLS.
+    if smtp_port == 465:
+        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=20) as server:
+            server.login(smtp_username, smtp_password)
+            server.send_message(message)
+    else:
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(smtp_username, smtp_password)
+            server.send_message(message)
+
+
+# ------------------------------------------------------------------
+# FORGOT PASSWORD
+# ------------------------------------------------------------------
+
+async def request_password_reset(email: str) -> None:
+    """
+    Generate a short-lived password-reset token and email its link.
+
+    Only a SHA-256 hash of the token is stored in MongoDB. The raw
+    token is sent to the user's email and is never stored in the DB.
+    """
+
+    normalized_email = email.lower().strip()
+
+    # Return without revealing whether an account exists.
+    user = await get_user_collection().find_one({
+        "email": normalized_email,
+        "is_active": True,
+    })
+
+    if not user or not user.get("password_hash"):
+        return
+
+    raw_token = secrets.token_urlsafe(48)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=15)
+
+    reset_collection = get_database()["password_reset_tokens"]
+
+    # Invalidate any earlier unused reset tokens for this account.
+    await reset_collection.update_many(
+        {
+            "user_id": str(user["_id"]),
+            "used_at": None,
+        },
+        {
+            "$set": {
+                "used_at": now,
+            }
+        },
+    )
+
+    await reset_collection.insert_one({
+        "user_id": str(user["_id"]),
+        "token_hash": token_hash,
+        "created_at": now,
+        "expires_at": expires_at,
+        "used_at": None,
+    })
+
+    frontend_url = os.getenv("FRONTEND_URL", "").rstrip("/")
+    reset_link = f"{frontend_url}/reset-password?token={raw_token}"
+
+    # SMTP is synchronous, so run it in a worker thread rather than
+    # blocking FastAPI's asynchronous event loop.
+    try:
+        await run_in_threadpool(
+            send_password_reset_email,
+            normalized_email,
+            reset_link,
+        )
+    except Exception:
+        # Invalidate the token if delivery failed.
+        await reset_collection.update_one(
+            {
+                "token_hash": token_hash,
+                "used_at": None,
+            },
+            {
+                "$set": {
+                    "used_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+        raise
+
+
+# ------------------------------------------------------------------
+# RESET PASSWORD USING EMAIL TOKEN
+# ------------------------------------------------------------------
+
+async def reset_user_password(token: str, new_password: str) -> None:
+    """
+    Validate a reset token and replace the account's password.
+
+    The token must exist, be unused, and not be expired. Its database
+    record is marked used before the password update to prevent reuse.
+    """
+
+    if len(new_password) < 8:
+        raise ValueError("Password must contain at least 8 characters.")
+
+    if len(new_password) > 128:
+        raise ValueError("Password cannot exceed 128 characters.")
+
+    if not token or len(token) > 200:
+        raise ValueError("Invalid or expired password-reset link.")
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+
+    reset_collection = get_database()["password_reset_tokens"]
+
+    # Atomically claim the token. Only one request can use it.
+    reset_record = await reset_collection.find_one_and_update(
+        {
+            "token_hash": token_hash,
+            "used_at": None,
+            "expires_at": {"$gt": now},
+        },
+        {
+            "$set": {
+                "used_at": now,
+            }
+        },
+        return_document=True,
+    )
+
+    if not reset_record:
+        raise ValueError("Invalid or expired password-reset link.")
+
+    user_id = reset_record.get("user_id")
+
+    if not user_id or not ObjectId.is_valid(user_id):
+        raise ValueError("Invalid password-reset account.")
+
+    users = get_user_collection()
+    user = await users.find_one({
+        "_id": ObjectId(user_id),
+        "is_active": True,
+    })
+
+    if not user or not user.get("password_hash"):
+        raise ValueError("Password reset is unavailable for this account.")
+
+    new_password_hash = hash_password(new_password)
+
+    await users.update_one(
+        {
+            "_id": user["_id"],
+            "is_active": True,
+        },
+        {
+            "$set": {
+                "password_hash": new_password_hash,
+                "updated_at": now,
+            }
+        },
+    )
+
+    # Revoke all existing refresh sessions after a password reset.
+    # This forces the user to authenticate again on their devices.
+    await get_session_collection().update_many(
+        {
+            "user_id": str(user["_id"]),
+            "revoked_at": None,
+        },
+        {
+            "$set": {
+                "revoked_at": now,
+            }
+        },
+    )
