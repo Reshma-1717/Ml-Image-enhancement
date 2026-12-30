@@ -28,3 +28,6 @@ htmlcov/
 # IDE
 .vscode/
 .idea/
+
+# Local MongoDB backup - never upload to GitHub
+lumina_backup/
