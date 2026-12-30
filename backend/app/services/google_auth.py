@@ -11,11 +11,45 @@ Google's verification checks the token signature, expiration,
 issuer, and audience (our registered Google OAuth client ID).
 """
 
+import ssl
+
+import requests
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request
 from google.oauth2 import id_token
+from requests.adapters import HTTPAdapter
 
 from app.core.config import settings
+
+
+class _SystemTrustAdapter(HTTPAdapter):
+    """
+    HTTPS adapter that verifies certificates against the operating system's
+    trust store instead of only certifi's bundled CA list.
+
+    This keeps full TLS verification enabled while supporting environments
+    with locally trusted root CAs (for example, corporate or antivirus
+    HTTPS inspection roots installed in the OS certificate store).
+    """
+
+    def _ssl_context(self) -> ssl.SSLContext:
+        return ssl.create_default_context()
+
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs["ssl_context"] = self._ssl_context()
+        return super().init_poolmanager(*args, **kwargs)
+
+    def proxy_manager_for(self, *args, **kwargs):
+        kwargs["ssl_context"] = self._ssl_context()
+        return super().proxy_manager_for(*args, **kwargs)
+
+    def cert_verify(self, conn, url, verify, cert):
+        if verify is True:
+            conn.cert_reqs = "CERT_REQUIRED"
+            conn.ca_certs = None
+            conn.ca_cert_dir = None
+            return
+        super().cert_verify(conn, url, verify, cert)
 
 
 def verify_google_id_token(token: str) -> dict:
@@ -49,11 +83,13 @@ def verify_google_id_token(token: str) -> dict:
         # Ask Google's authentication library to verify the token.
         # This checks its signature, expiration, issuer, and audience.
         # The audience check ensures the token belongs to our application.
-        user_info = id_token.verify_oauth2_token(
-            token,
-            Request(),
-            settings.GOOGLE_CLIENT_ID,
-        )
+        with requests.Session() as session:
+            session.mount("https://", _SystemTrustAdapter())
+            user_info = id_token.verify_oauth2_token(
+                token,
+                Request(session=session),
+                settings.GOOGLE_CLIENT_ID,
+            )
 
     except (ValueError, GoogleAuthError) as error:
         # Do not accept tokens that fail Google's verification.
