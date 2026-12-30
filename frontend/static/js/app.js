@@ -1,278 +1,885 @@
-/* ==========================================================
-   app.js — Batch, History, Profile, Admin & App Bootstrap
-   ========================================================== */
+
+/*
+ * app.js — Batch, History, Profile & App Bootstrap
+ *
+ * Responsibilities:
+ * 1. Manage browser-based batch image processing.
+ * 2. Retrieve and manage persistent image history through FastAPI.
+ * 3. Update user profiles and passwords through authenticated APIs.
+ * 4. Initialize application modules and navigation.
+ *
+ * Architecture:
+ * - Browser Canvas handles live image editing and batch previews.
+ * - FastAPI and MongoDB handle persistent single-image history.
+ * - Authentication and account changes use backend endpoints.
+ * - Batch metadata is stored locally and associated with its owner.
+ * - No admin dashboard or admin user-management functionality.
+ */
+
 (function () {
   "use strict";
 
   const Lumina = window.Lumina;
+
   const {
     $, qsa, state, store, saveStore, addLog, toast, setLoading,
     formatBytes, escapeHtml, uid, defaultParams,
     loadImageEl, renderCanvasPipeline, renderAppChrome, switchView,
   } = Lumina;
 
-  // ---------- Batch Processing ----------
+  // ==========================================================
+  // Shared Helpers
+  // ==========================================================
+
+  /**
+   * Send an authenticated JSON request to the authentication API.
+   */
+  async function authRequest(endpoint, options = {}) {
+    const token = sessionStorage.getItem("lumina_access_token");
+
+    if (!token) {
+      throw new Error("Your session has expired. Please sign in again.");
+    }
+
+    const headers = new Headers(options.headers || {});
+    headers.set("Authorization", `Bearer ${token}`);
+
+    if (options.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    const response = await fetch(`/api/v1/auth${endpoint}`, {
+      ...options,
+      headers,
+    });
+
+    let data = {};
+
+    try {
+      data = await response.json();
+    } catch {
+      // Preserve a useful fallback if the response is not JSON.
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        data.detail || data.message || "The account request failed."
+      );
+    }
+
+    return data;
+  }
+
+  /**
+   * Support both current backend and legacy frontend name fields.
+   */
+  function getUserName(user) {
+    return user?.name || user?.full_name || user?.email || "User";
+  }
+
+  /**
+   * Return the currently authenticated user's ID.
+   */
+  function getCurrentUserId() {
+    return state.user?.id ? String(state.user.id) : null;
+  }
+
+  /**
+   * Return only batch records owned by the current user.
+   * Records without an owner are deliberately excluded.
+   */
+  function getCurrentUserBatches() {
+    const userId = getCurrentUserId();
+
+    if (!userId) {
+      return [];
+    }
+
+    return store.batches.filter(
+      (batch) => String(batch.user_id || "") === userId
+    );
+  }
+
+  // ==========================================================
+  // Batch Processing
+  // ==========================================================
+
+  /**
+   * Display only batch jobs belonging to the signed-in user.
+   *
+   * Batch processing currently runs in the browser.
+   * Its metadata is stored locally, not through a backend API.
+   */
   function loadBatches() {
-    $("batch-list").innerHTML = store.batches.length
-      ? store.batches.map((b) => `
-        <div class="batch-item">
-          <div><strong>${escapeHtml(b.name)}</strong><small>${b.completed_count}/${b.total_count} done · ${b.total_ms} ms · ${new Date(b.created_at).toLocaleString()}</small></div>
-          <span class="status-pill status-ok">done</span>
-        </div>`).join("")
+    const userBatches = getCurrentUserBatches();
+
+    $("batch-list").innerHTML = userBatches.length
+      ? userBatches.map((batch) => `
+          <div class="batch-item">
+            <div>
+              <strong>${escapeHtml(batch.name || "Batch Enhancement")}</strong>
+              <small>
+                ${Number(batch.completed_count) || 0}/${Number(batch.total_count) || 0} done
+                · ${Number(batch.total_ms) || 0} ms
+                · ${new Date(batch.created_at).toLocaleString()}
+              </small>
+            </div>
+            <span class="status-pill status-ok">done</span>
+          </div>
+        `).join("")
       : `<div class="empty-state">No batch jobs yet.</div>`;
   }
 
+  /**
+   * Register batch controls and process selected images.
+   */
   function initBatch() {
-    $("batch-denoise").addEventListener("input", (e) => { $("val-batch-denoise").textContent = e.target.value; });
-    $("batch-sharpen").addEventListener("input", (e) => { $("val-batch-sharpen").textContent = e.target.value; });
-    $("batch-files-input").addEventListener("change", (e) => {
-      const c = e.target.files.length;
-      $("batch-files-summary").textContent = c ? `${c} image(s) selected` : "No files selected yet";
+    $("batch-denoise").addEventListener("input", (event) => {
+      $("val-batch-denoise").textContent = event.target.value;
     });
+
+    $("batch-sharpen").addEventListener("input", (event) => {
+      $("val-batch-sharpen").textContent = event.target.value;
+    });
+
+    $("batch-files-input").addEventListener("change", (event) => {
+      const count = event.target.files.length;
+
+      $("batch-files-summary").textContent = count
+        ? `${count} image(s) selected`
+        : "No files selected yet";
+    });
+
     $("refresh-batches-btn").addEventListener("click", loadBatches);
 
-    $("batch-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
+    $("batch-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      // Every new batch must belong to an authenticated user.
+      const userId = getCurrentUserId();
+
+      if (!userId) {
+        return toast("Please sign in before processing a batch.", "error");
+      }
+
       const files = Array.from($("batch-files-input").files || []);
-      if (!files.length) return toast("Select at least one image.", "error");
-      if (files.length > store.settings.max_batch_size) return toast(`Max batch size is ${store.settings.max_batch_size}.`, "error");
-      const fmt = $("batch-format").value;
+
+      if (!files.length) {
+        return toast("Select at least one image.", "error");
+      }
+
+      if (files.length > store.settings.max_batch_size) {
+        return toast(
+          `Max batch size is ${store.settings.max_batch_size}.`,
+          "error"
+        );
+      }
+
+      const format = $("batch-format").value;
       const quality = Number($("batch-quality").value) / 100;
-      const mime = fmt === "jpg" || fmt === "jpeg" ? "image/jpeg" : fmt === "webp" ? "image/webp" : "image/png";
+
+      const mime = ["jpg", "jpeg"].includes(format)
+        ? "image/jpeg"
+        : format === "webp"
+          ? "image/webp"
+          : "image/png";
+
       const recipe = {
         ...defaultParams(),
-        ai_enhance: $("batch-ai").checked, remove_bg: $("batch-bg").checked,
-        upscale_factor: Number($("batch-upscale").value), filter_name: $("batch-filter").value,
-        denoise: Number($("batch-denoise").value), sharpen: Number($("batch-sharpen").value),
+        ai_enhance: $("batch-ai").checked,
+        remove_bg: $("batch-bg").checked,
+        upscale_factor: Number($("batch-upscale").value),
+        filter_name: $("batch-filter").value,
+        denoise: Number($("batch-denoise").value),
+        sharpen: Number($("batch-sharpen").value),
       };
 
       setLoading(true, `Processing ${files.length} image(s)...`);
-      const t0 = performance.now();
-      let done = 0;
-      for (const file of files) {
-        try {
-          const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
-          const el = await loadImageEl(url);
-          const sc = document.createElement("canvas");
-          sc.width = el.naturalWidth; sc.height = el.naturalHeight;
-          sc.getContext("2d").drawImage(el, 0, 0);
-          const { canvas } = renderCanvasPipeline(sc, recipe);
-          await new Promise((res) => canvas.toBlob((blob) => {
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
-            a.download = `${file.name.replace(/\.[^.]+$/, "")}_enhanced.${fmt}`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-            res();
-          }, mime, quality));
-          done++;
-        } catch {}
+
+      const startTime = performance.now();
+      let completed = 0;
+      let failed = 0;
+
+      try {
+        for (const file of files) {
+          let objectUrl = null;
+
+          try {
+            const dataUrl = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = () => reject(
+                new Error(`Could not read ${file.name}.`)
+              );
+
+              reader.readAsDataURL(file);
+            });
+
+            const image = await loadImageEl(dataUrl);
+
+            const sourceCanvas = document.createElement("canvas");
+            sourceCanvas.width = image.naturalWidth;
+            sourceCanvas.height = image.naturalHeight;
+
+            const context = sourceCanvas.getContext("2d");
+
+            if (!context) {
+              throw new Error("Canvas processing is unavailable.");
+            }
+
+            context.drawImage(image, 0, 0);
+
+            const { canvas } = renderCanvasPipeline(
+              sourceCanvas,
+              recipe
+            );
+
+            const blob = await new Promise((resolve, reject) => {
+              canvas.toBlob(
+                (result) => {
+                  if (!result) {
+                    reject(new Error("Could not export processed image."));
+                    return;
+                  }
+
+                  resolve(result);
+                },
+                mime,
+                quality
+              );
+            });
+
+            objectUrl = URL.createObjectURL(blob);
+
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download =
+              `${file.name.replace(/\.[^.]+$/, "")}_enhanced.${format}`;
+
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+
+            completed++;
+
+          } catch (error) {
+            failed++;
+
+            console.error(
+              `Batch processing failed for ${file.name}:`,
+              error
+            );
+
+          } finally {
+            // Allow the browser to begin downloading before cleanup.
+            if (objectUrl) {
+              window.setTimeout(() => {
+                URL.revokeObjectURL(objectUrl);
+              }, 1500);
+            }
+          }
+        }
+      } finally {
+        setLoading(false);
       }
-      const totalMs = Math.round(performance.now() - t0);
-      setLoading(false);
+
+      const totalMs = Math.round(performance.now() - startTime);
+
+      // Save the current user's ID with the batch metadata.
       const batch = {
-        id: uid("bat"), name: $("batch-name").value || "Batch Enhancement",
-        completed_count: done, total_count: files.length, total_ms: totalMs,
+        id: uid("bat"),
+        user_id: userId,
+        name: $("batch-name").value.trim() || "Batch Enhancement",
+        completed_count: completed,
+        failed_count: failed,
+        total_count: files.length,
+        total_ms: totalMs,
         created_at: new Date().toISOString(),
       };
+
       store.batches.unshift(batch);
-      addLog("batch_process", "success", totalMs, { completed: done, total: files.length });
+      saveStore();
+
+      addLog("batch_process", failed ? "partial" : "success", totalMs, {
+        completed,
+        failed,
+        total: files.length,
+      });
+
       $("batch-latest-result").classList.remove("hidden");
-      $("batch-latest-result").innerHTML = `<strong>${escapeHtml(batch.name)}</strong> — ${done}/${files.length} downloaded in ${totalMs} ms`;
+
+      $("batch-latest-result").innerHTML = `
+        <strong>${escapeHtml(batch.name)}</strong>
+        — ${completed}/${files.length} downloaded in ${totalMs} ms
+        ${failed ? `(${failed} failed)` : ""}
+      `;
+
       $("batch-files-input").value = "";
       $("batch-files-summary").textContent = "No files selected yet";
-      toast(`Batch finished: ${done} image(s) enhanced & downloaded!`, "success");
+
+      toast(
+        `Batch finished: ${completed} successful, ${failed} failed.`,
+        failed ? "info" : "success"
+      );
+
       loadBatches();
+      loadProfile();
     });
   }
 
-  // ---------- Image History ----------
-  function loadHistory() {
-    const q = $("history-search").value.trim().toLowerCase();
-    const src = $("history-filter").value;
-    const items = store.history.filter((i) => i.user_id === state.user.id && (!q || i.original_filename.toLowerCase().includes(q)) && (!src || i.source_type === src));
-    const grid = $("history-grid");
-    if (!items.length) {
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No photos in history yet. Edit a photo to save it automatically.</div>`;
-      return;
+  // ==========================================================
+  // Image History — Backend / MongoDB
+  // ==========================================================
+
+  let backendHistoryItems = [];
+
+  // Cache temporary browser URLs for downloaded thumbnails.
+  const historyThumbnailUrls = new Map();
+
+  /**
+   * Release thumbnail object URLs before refreshing history.
+   */
+  function clearHistoryThumbnailUrls() {
+    for (const url of historyThumbnailUrls.values()) {
+      URL.revokeObjectURL(url);
     }
-    grid.innerHTML = items.map((img) => `
-      <article class="history-card">
-        <div class="history-thumb checkerboard"><img src="${img.thumb_url}" alt="${escapeHtml(img.original_filename)}" /></div>
-        <div class="history-body">
-          <div class="history-title">${escapeHtml(img.original_filename)}</div>
-          <div class="history-meta">${img.enhanced_width}×${img.enhanced_height} · ${formatBytes(img.enhanced_size)} · ${img.source_type}</div>
-          <div class="history-meta">Edited ${img.enhanced_count}× · ${new Date(img.updated_at).toLocaleString()}</div>
-          <div class="history-actions">
-            <button type="button" class="btn btn-primary btn-sm btn-pill" data-open-id="${img.id}">Open</button>
-            <a class="btn btn-secondary btn-sm btn-pill" href="${img.enhanced_url}" download="${escapeHtml(img.original_filename)}">Download</a>
-            <button type="button" class="btn btn-danger btn-sm btn-pill" data-del-id="${img.id}">Delete</button>
-          </div>
-        </div>
-      </article>`).join("");
-    grid.querySelectorAll("[data-open-id]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const item = items.find((i) => i.id === btn.dataset.openId);
-        if (!item) return;
-        await Lumina.openImageFromDataUrl(item.original_filename, item.original_url, item.source_type);
-        state.params = { ...defaultParams(), ...(item.operations || {}) };
-        switchView("editor");
-      })
-    );
-    grid.querySelectorAll("[data-del-id]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        store.history = store.history.filter((i) => i.id !== btn.dataset.delId);
-        saveStore();
-        toast("Deleted from history.", "info");
-        loadHistory();
-      })
-    );
+
+    historyThumbnailUrls.clear();
   }
 
+  /**
+   * Retrieve a thumbnail using the authenticated backend API.
+   */
+  async function getHistoryThumbnail(imageId) {
+    if (historyThumbnailUrls.has(imageId)) {
+      return historyThumbnailUrls.get(imageId);
+    }
+
+    const blob = await Lumina.backendApi.downloadImage(
+      imageId,
+      "thumbnail"
+    );
+
+    const url = URL.createObjectURL(blob);
+
+    historyThumbnailUrls.set(imageId, url);
+
+    return url;
+  }
+
+  /**
+   * Trigger a download using an authenticated backend response.
+   */
+  function downloadHistoryBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = filename;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  /**
+   * Retrieve and display the user's saved images.
+   */
+  async function loadHistory() {
+    const grid = $("history-grid");
+
+    if (!Lumina.backendApi) {
+      grid.innerHTML = `
+        <div class="empty-state" style="grid-column:1/-1;">
+          Image history service is unavailable.
+        </div>
+      `;
+      return;
+    }
+
+    grid.innerHTML = `
+      <div class="empty-state" style="grid-column:1/-1;">
+        Loading your saved images...
+      </div>
+    `;
+
+    try {
+      const response = await Lumina.backendApi.getHistory(1, 100);
+
+      backendHistoryItems = response.images || [];
+
+      clearHistoryThumbnailUrls();
+
+      const query = $("history-search").value
+        .trim()
+        .toLowerCase();
+
+      const items = backendHistoryItems.filter((image) => {
+        const filename = image.original_filename || "";
+
+        return !query || filename.toLowerCase().includes(query);
+      });
+
+      if (!items.length) {
+        grid.innerHTML = `
+          <div class="empty-state" style="grid-column:1/-1;">
+            No saved images found. Export an enhanced image to add it here.
+          </div>
+        `;
+        return;
+      }
+
+      const cards = await Promise.all(
+        items.map(async (image) => {
+          let thumbnailUrl = "";
+
+          try {
+            thumbnailUrl = await getHistoryThumbnail(image.image_id);
+          } catch (error) {
+            console.warn(
+              "Could not load history thumbnail:",
+              image.image_id,
+              error
+            );
+          }
+
+          const filename = image.original_filename || "Untitled image";
+
+          const date = image.created_at
+            ? new Date(image.created_at).toLocaleString()
+            : "Date unavailable";
+
+          return `
+            <article class="history-card">
+              <div class="history-thumb checkerboard">
+                ${
+                  thumbnailUrl
+                    ? `
+                      <img
+                        src="${thumbnailUrl}"
+                        alt="${escapeHtml(filename)}"
+                        loading="lazy"
+                      />
+                    `
+                    : `<div class="empty-state">Preview unavailable</div>`
+                }
+              </div>
+
+              <div class="history-body">
+                <div class="history-title">
+                  ${escapeHtml(filename)}
+                </div>
+
+                <div class="history-meta">
+                  ${image.width || 0} × ${image.height || 0}
+                  · ${formatBytes(image.file_size_bytes || 0)}
+                  · ${escapeHtml(
+                    (image.output_format || "image").toUpperCase()
+                  )}
+                </div>
+
+                <div class="history-meta">
+                  Saved ${escapeHtml(date)}
+                  · ${image.processing_time_ms || 0} ms
+                </div>
+
+                <div class="history-actions">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm btn-pill"
+                    data-open-id="${escapeHtml(image.image_id)}"
+                  >
+                    Open
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm btn-pill"
+                    data-download-id="${escapeHtml(image.image_id)}"
+                  >
+                    Download
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm btn-pill"
+                    data-del-id="${escapeHtml(image.image_id)}"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            </article>
+          `;
+        })
+      );
+
+      grid.innerHTML = cards.join("");
+
+      // Restore both the original and enhanced versions of a saved image.
+      grid.querySelectorAll("[data-open-id]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const image = backendHistoryItems.find(
+            (item) => item.image_id === button.dataset.openId
+          );
+
+          if (!image) return;
+
+          try {
+            setLoading(true, "Opening saved image...");
+
+            // Retrieve both versions from authenticated backend storage.
+            const [originalBlob, enhancedBlob] = await Promise.all([
+              Lumina.backendApi.downloadImage(image.image_id, "original"),
+              Lumina.backendApi.downloadImage(image.image_id, "download"),
+            ]);
+
+            // Convert downloaded files into data URLs for the editor.
+            const blobToDataUrl = (blob) =>
+              new Promise((resolve, reject) => {
+                const reader = new FileReader();
+
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () =>
+                  reject(new Error("Could not load saved image data."));
+
+                reader.readAsDataURL(blob);
+              });
+
+            const [originalDataUrl, enhancedDataUrl] = await Promise.all([
+              blobToDataUrl(originalBlob),
+              blobToDataUrl(enhancedBlob),
+            ]);
+
+            // Load the original image as the editor's source.
+            await Lumina.openImageFromDataUrl(
+              image.original_filename || "saved_image",
+              originalDataUrl,
+              "single"
+            );
+
+            // Restore the saved enhanced file for the After preview.
+            state.currentImage.enhanced_url = enhancedDataUrl;
+            state.currentImage.backend_image_id = image.image_id;
+            state.currentImage.enhanced_width = image.width;
+            state.currentImage.enhanced_height = image.height;
+            state.currentImage.enhanced_size = enhancedBlob.size;
+
+            Lumina.renderCurrentImage();
+            switchView("editor");
+
+          } catch (error) {
+            console.error("History image opening failed:", error);
+
+            toast(
+              error.message || "Could not open this image.",
+              "error"
+            );
+
+          } finally {
+            setLoading(false);
+          }
+        });
+      });
+
+      // Download the enhanced image from backend storage.
+      grid.querySelectorAll("[data-download-id]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const image = backendHistoryItems.find(
+            (item) => item.image_id === button.dataset.downloadId
+          );
+
+          if (!image) return;
+
+          try {
+            const blob = await Lumina.backendApi.downloadImage(
+              image.image_id,
+              "download"
+            );
+
+            const baseName = (
+              image.original_filename || "lumina_image"
+            ).replace(/\.[^/.]+$/, "");
+
+            const extension = (
+              image.output_format || "webp"
+            ).toLowerCase().replace("jpeg", "jpg");
+
+            downloadHistoryBlob(
+              blob,
+              `${baseName}_enhanced.${extension}`
+            );
+
+          } catch (error) {
+            toast(
+              error.message || "Could not download this image.",
+              "error"
+            );
+          }
+        });
+      });
+
+      // Delete the image from the backend.
+      grid.querySelectorAll("[data-del-id]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const imageId = button.dataset.delId;
+
+          if (!confirm("Delete this saved image permanently?")) {
+            return;
+          }
+
+          try {
+            await Lumina.backendApi.deleteImage(imageId);
+
+            const thumbnailUrl = historyThumbnailUrls.get(imageId);
+
+            if (thumbnailUrl) {
+              URL.revokeObjectURL(thumbnailUrl);
+              historyThumbnailUrls.delete(imageId);
+            }
+
+            backendHistoryItems = backendHistoryItems.filter(
+              (item) => item.image_id !== imageId
+            );
+
+            toast("Image deleted successfully.", "success");
+
+            await loadHistory();
+
+          } catch (error) {
+            toast(
+              error.message || "Could not delete this image.",
+              "error"
+            );
+          }
+        });
+      });
+
+    } catch (error) {
+      console.error("History loading failed:", error);
+
+      grid.innerHTML = `
+        <div class="empty-state" style="grid-column:1/-1;">
+          Could not load saved images.
+          Please check your connection and sign in again if needed.
+        </div>
+      `;
+
+      toast(
+        error.message || "Could not load image history.",
+        "error"
+      );
+    }
+  }
+
+  /**
+   * Register History search and refresh controls.
+   */
   function initHistory() {
     $("history-refresh-btn").addEventListener("click", loadHistory);
     $("history-filter").addEventListener("change", loadHistory);
     $("history-search").addEventListener("input", loadHistory);
   }
 
-  // ---------- Profile Management ----------
+  // ==========================================================
+  // Profile Management
+  // ==========================================================
+
+  /**
+   * Populate the profile form with available account information.
+   */
   function loadProfile() {
-    $("prof-name").value = state.user.full_name;
-    $("prof-email").value = state.user.email;
+    if (!state.user) return;
+
+    $("prof-name").value = getUserName(state.user);
+    $("prof-email").value = state.user.email || "";
     $("prof-bio").value = state.user.bio || "";
     $("prof-format").value = state.user.default_format || "png";
     $("prof-quality").value = state.user.default_quality || 92;
-    const myImgs = store.history.filter((h) => h.user_id === state.user.id);
-    const edits = myImgs.reduce((a, b) => a + (b.enhanced_count || 0), 0);
+
+    const userBatches = getCurrentUserBatches();
+
     $("profile-stats").innerHTML = `
-      <div class="kpi-mini"><strong>${myImgs.length}</strong><span>Images</span></div>
-      <div class="kpi-mini"><strong>${edits}</strong><span>Edits</span></div>
-      <div class="kpi-mini"><strong>${store.batches.length}</strong><span>Batches</span></div>`;
+      <div class="kpi-mini">
+        <strong>${backendHistoryItems.length}</strong>
+        <span>Images loaded</span>
+      </div>
+
+      <div class="kpi-mini">
+        <strong>—</strong>
+        <span>Edit count unavailable</span>
+      </div>
+
+      <div class="kpi-mini">
+        <strong>${userBatches.length}</strong>
+        <span>Local batches</span>
+      </div>
+    `;
   }
 
+  /**
+   * Save profile name through the authenticated backend.
+   *
+   * The current backend PATCH /me route supports the name field.
+   * Bio and export preferences are currently local-only.
+   */
   function initProfile() {
-    $("profile-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      state.user.full_name = $("prof-name").value.trim();
-      state.user.bio = $("prof-bio").value.trim();
-      state.user.default_format = $("prof-format").value;
-      state.user.default_quality = Number($("prof-quality").value);
-      const u = store.users.find((x) => x.id === state.user.id);
-      if (u) Object.assign(u, state.user);
-      saveStore();
-      renderAppChrome();
-      toast("Profile updated!", "success");
+    $("profile-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      if (!state.user) {
+        return toast("Please sign in first.", "error");
+      }
+
+      const name = $("prof-name").value.trim();
+
+      if (!name) {
+        return toast("Please enter your name.", "error");
+      }
+
+      if (name.length > 100) {
+        return toast("Name cannot exceed 100 characters.", "error");
+      }
+
+      try {
+        setLoading(true, "Updating profile...");
+
+        const result = await authRequest("/me", {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        });
+
+        if (result.user) {
+          state.user = {
+            ...state.user,
+            ...result.user,
+          };
+        }
+
+        // Keep unsupported profile preferences in the browser session.
+        state.user.bio = $("prof-bio").value.trim();
+        state.user.default_format = $("prof-format").value;
+        state.user.default_quality = Number($("prof-quality").value);
+
+        renderAppChrome();
+
+        toast("Profile updated successfully.", "success");
+
+      } catch (error) {
+        console.error("Profile update failed:", error);
+
+        toast(
+          error.message || "Could not update your profile.",
+          "error"
+        );
+
+      } finally {
+        setLoading(false);
+      }
     });
-    $("password-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      if (state.user.password !== btoa($("pw-current").value)) return toast("Current password is incorrect.", "error");
-      state.user.password = btoa($("pw-new").value);
-      const u = store.users.find((x) => x.id === state.user.id);
-      if (u) u.password = state.user.password;
-      saveStore();
-      $("pw-current").value = "";
-      $("pw-new").value = "";
-      toast("Password updated!", "success");
+
+    // --------------------------------------------------------
+    // Password Change
+    // --------------------------------------------------------
+
+    $("password-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const currentPassword = $("pw-current").value;
+      const newPassword = $("pw-new").value;
+
+      if (!currentPassword || !newPassword) {
+        return toast("Enter both password fields.", "error");
+      }
+
+      if (newPassword.length < 8) {
+        return toast(
+          "Your new password must contain at least 8 characters.",
+          "error"
+        );
+      }
+
+      try {
+        setLoading(true, "Updating password...");
+
+        await authRequest("/change-password", {
+          method: "POST",
+          body: JSON.stringify({
+            current_password: currentPassword,
+            new_password: newPassword,
+          }),
+        });
+
+        $("pw-current").value = "";
+        $("pw-new").value = "";
+
+        toast("Password updated successfully.", "success");
+
+      } catch (error) {
+        console.error("Password update failed:", error);
+
+        toast(
+          error.message || "Could not update your password.",
+          "error"
+        );
+
+      } finally {
+        setLoading(false);
+      }
     });
   }
 
-  // ---------- Admin Dashboard ----------
-  function loadAdminDashboard() {
-    if (!state.user || state.user.role !== "admin") return;
-    const totalEdits = store.history.reduce((a, b) => a + (b.enhanced_count || 0), 0);
-    const avgMs = totalEdits ? Math.round(store.history.reduce((a, b) => a + (b.last_processing_ms || 0), 0) / Math.max(1, store.history.length)) : 0;
-    $("admin-kpi-grid").innerHTML = `
-      <div class="kpi-card"><div class="kpi-label">Total Users</div><div class="kpi-value">${store.users.length}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Active Users</div><div class="kpi-value">${store.users.filter((u) => u.is_active).length}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Stored Images</div><div class="kpi-value">${store.history.length}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Total Edits</div><div class="kpi-value">${totalEdits}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Avg Render</div><div class="kpi-value">${avgMs} ms</div></div>
-      <div class="kpi-card"><div class="kpi-label">Storage Mode</div><div class="kpi-value" style="font-size:1.05rem;">Browser Local</div></div>`;
-    $("admin-users-tbody").innerHTML = store.users.map((u) => `
-      <tr>
-        <td><strong>${escapeHtml(u.full_name)}</strong><br/><small style="color:var(--text-muted)">${escapeHtml(u.email)}</small></td>
-        <td><span class="status-pill status-role">${u.role}</span></td>
-        <td>${store.history.filter((h) => h.user_id === u.id).length}</td>
-        <td><span class="status-pill ${u.is_active ? "status-ok" : "status-bad"}">${u.is_active ? "active" : "suspended"}</span></td>
-        <td style="white-space:nowrap;">
-          <button type="button" class="btn btn-ghost btn-sm btn-pill" data-toggle-role="${u.id}">${u.role === "admin" ? "Set User" : "Set Admin"}</button>
-          ${u.id !== state.user.id ? `<button type="button" class="btn btn-danger btn-sm btn-pill" data-toggle-active="${u.id}">${u.is_active ? "Suspend" : "Activate"}</button>` : ""}
-        </td>
-      </tr>`).join("");
-    qsa("[data-toggle-role]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        const u = store.users.find((x) => x.id === Number(btn.dataset.toggleRole));
-        if (u) { u.role = u.role === "admin" ? "user" : "admin"; saveStore(); loadAdminDashboard(); }
-      })
-    );
-    qsa("[data-toggle-active]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        const u = store.users.find((x) => x.id === Number(btn.dataset.toggleActive));
-        if (u) { u.is_active = !u.is_active; saveStore(); loadAdminDashboard(); }
-      })
-    );
-    const s = store.settings;
-    $("set-max-mb").value = s.max_upload_size_mb;
-    $("set-max-batch").value = s.max_batch_size;
-    $("set-max-upscale").value = String(s.max_upscale_factor);
-    $("set-retention").value = s.history_retention_days;
-    $("set-ai-enabled").checked = s.ai_enhance_enabled;
-    $("set-upscale-enabled").checked = s.upscaling_enabled;
-    $("set-bg-enabled").checked = s.bg_removal_enabled;
-    qsa("input[name='set-fmt']").forEach((cb) => { cb.checked = s.allowed_formats.includes(cb.value); });
-    $("admin-logs-tbody").innerHTML = store.logs.slice(0, 30).map((l) => `
-      <tr>
-        <td>${new Date(l.created_at).toLocaleTimeString()}</td>
-        <td>${escapeHtml(l.user_email)}</td>
-        <td><code>${escapeHtml(l.action)}</code></td>
-        <td><span class="status-pill ${l.status === "failed" ? "status-bad" : "status-ok"}">${escapeHtml(l.status)}</span></td>
-        <td>${l.duration_ms ? `${l.duration_ms} ms` : "—"}</td>
-        <td>${escapeHtml(JSON.stringify(l.details))}</td>
-      </tr>`).join("");
-  }
+  // ==========================================================
+  // Expose Loaders
+  // ==========================================================
 
-  function initAdmin() {
-    $("admin-refresh-btn").addEventListener("click", loadAdminDashboard);
-    $("admin-settings-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const fmts = qsa("input[name='set-fmt']:checked").map((i) => i.value);
-      if (!fmts.length) return toast("Keep at least one image format enabled.", "error");
-      store.settings = {
-        max_upload_size_mb: Number($("set-max-mb").value),
-        max_batch_size: Number($("set-max-batch").value),
-        max_upscale_factor: Number($("set-max-upscale").value),
-        history_retention_days: Number($("set-retention").value),
-        allowed_formats: fmts,
-        ai_enhance_enabled: $("set-ai-enabled").checked,
-        upscaling_enabled: $("set-upscale-enabled").checked,
-        bg_removal_enabled: $("set-bg-enabled").checked,
-      };
-      saveStore();
-      toast("Settings saved!", "success");
-    });
-  }
+  Object.assign(Lumina, {
+    loadBatches,
+    loadHistory,
+    loadProfile,
+  });
 
-  // Expose loaders for switchView()
-  Object.assign(Lumina, { loadBatches, loadHistory, loadProfile, loadAdminDashboard });
+  // ==========================================================
+  // Application Bootstrap
+  // ==========================================================
 
-  // ---------- Bootstrap ----------
+  /**
+   * Initialize application modules after their scripts load.
+   */
   function bootstrap() {
-    qsa(".nav-link").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
-    $("mobile-menu-btn").addEventListener("click", () => $("main-nav").classList.toggle("open"));
+    qsa(".nav-link").forEach((button) => {
+      button.addEventListener("click", () => {
+        switchView(button.dataset.view);
+      });
+    });
+
+    $("mobile-menu-btn").addEventListener("click", () => {
+      $("main-nav").classList.toggle("open");
+    });
 
     Lumina.initAuthUI();
     Lumina.initLogin();
     Lumina.initRegister();
     Lumina.initGoogleAuth();
     Lumina.initForgotPassword();
+
     Lumina.initEditor();
+
     initBatch();
     initHistory();
     initProfile();
-    initAdmin();
 
-    if (state.user) renderAppChrome();
+    if (state.user) {
+      renderAppChrome();
+      loadBatches();
+    }
   }
 
   bootstrap();
+
 })();

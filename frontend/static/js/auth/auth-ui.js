@@ -116,8 +116,7 @@
 
     // Display the signed-in user's name and role.
     $("topbar-user").textContent =
-      `${state.user.full_name} · ${state.user.role}`;
-
+  `${state.user.name || state.user.full_name || state.user.email || "User"} · ${state.user.role || "user"}`;
     // Show administrator navigation only for administrator accounts.
     qsa(".admin-only").forEach((element) => {
       element.classList.toggle("hidden", state.user.role !== "admin");

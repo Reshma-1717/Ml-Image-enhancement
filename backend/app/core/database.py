@@ -24,25 +24,25 @@ mongo_client = None
 database = None
 
 
+
 async def connect_to_mongodb():
-    """
-    Establish an asynchronous connection to MongoDB.
-
-    AsyncMongoClient allows database operations without blocking
-    FastAPI's event loop. One client is reused throughout the
-    application's lifetime.
-    """
-
+    """Connect to MongoDB and verify database availability."""
     global mongo_client, database
 
-    mongo_client = AsyncMongoClient(settings.MONGODB_URL)
+    client = AsyncMongoClient(settings.MONGODB_URL)
 
-    # Verify that MongoDB is reachable before accepting requests.
-    await mongo_client.admin.command("ping")
+    try:
+        await client.admin.command("ping")
 
-    database = mongo_client[settings.DATABASE_NAME]
+        mongo_client = client
+        database = mongo_client[settings.DATABASE_NAME]
 
-    print(f"Connected to MongoDB: {settings.DATABASE_NAME}")
+        print(f"Connected to MongoDB: {settings.DATABASE_NAME}")
+
+    except Exception:
+        await client.close()
+        raise
+
 
 
 async def create_database_indexes():

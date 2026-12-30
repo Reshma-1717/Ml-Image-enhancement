@@ -1,19 +1,20 @@
-"""
-Image processing API routes.
 
-This module connects authenticated users to the image-processing engine.
+"""
+images.py — Authenticated image-processing API routes.
 
 Responsibilities:
 1. Accept and validate image uploads.
-2. Verify the user's access token.
-3. Process images using the existing enhancement service.
-4. Save original, enhanced and thumbnail files.
-5. Store image metadata in MongoDB.
-6. Restrict image access to the image owner.
+2. Enforce upload-size and output-format restrictions.
+3. Verify the authenticated user's ownership.
+4. Run image processing without blocking FastAPI's event loop.
+5. Save original, enhanced and thumbnail files.
+6. Store image metadata in MongoDB.
+7. Provide paginated history, downloads and deletion.
 
 The actual image-processing algorithms remain in services/image_ops.py.
-This keeps API handling, storage and processing responsibilities separate.
+Filesystem operations remain in services/storage.py.
 """
+
 from datetime import datetime, timezone
 import json
 import logging
@@ -30,14 +31,10 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies import get_current_user
-from app.core.config import (
-    OUTPUT_DIR,
-    THUMB_DIR,
-    UPLOAD_DIR,
-    settings,
-)
+from app.core.config import settings
 from app.core.database import get_database
 from app.services.image_ops import (
     EnhancementParams,
@@ -55,18 +52,20 @@ from app.services.storage import (
 )
 
 
-# All image endpoints now follow the same API version as authentication.
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/api/v1/images",
     tags=["Images"],
 )
 
-logger = logging.getLogger(__name__)
 
-# Only application-generated image IDs are accepted in API URLs.
+# -------------------------------------------------------------
+# Supported image formats
+# -------------------------------------------------------------
+
 IMAGE_ID_PATTERN = re.compile(r"^img_[A-Za-z0-9_-]{1,40}$")
 
-# Supported image formats and their safe output extensions.
 FORMAT_EXTENSIONS = {
     "JPEG": "jpg",
     "JPG": "jpg",
@@ -74,9 +73,20 @@ FORMAT_EXTENSIONS = {
     "WEBP": "webp",
 }
 
+FORMAT_MEDIA_TYPES = {
+    "jpeg": "image/jpeg",
+    "jpg": "image/jpeg",
+    "png": "image/png",
+    "webp": "image/webp",
+}
+
+
+# -------------------------------------------------------------
+# Configuration and validation helpers
+# -------------------------------------------------------------
 
 def _allowed_formats() -> list[str]:
-    """Return the configured image formats as a normalized list."""
+    """Return configured input formats in normalized form."""
 
     return [
         item.strip().lower()
@@ -86,12 +96,7 @@ def _allowed_formats() -> list[str]:
 
 
 def _processing_settings() -> dict:
-    """
-    Pass configured processing limits to the image-processing engine.
-
-    The processing service uses these settings to enforce output
-    resolution limits and respect disabled application features.
-    """
+    """Pass configured processing limits to the image engine."""
 
     return {
         "max_output_pixels": settings.MAX_OUTPUT_PIXELS,
@@ -103,7 +108,7 @@ def _processing_settings() -> dict:
 
 
 def _validate_image_id(image_id: str) -> None:
-    """Reject malformed image IDs before accessing the filesystem."""
+    """Reject malformed IDs before querying the database."""
 
     if not IMAGE_ID_PATTERN.fullmatch(image_id):
         raise HTTPException(
@@ -112,54 +117,150 @@ def _validate_image_id(image_id: str) -> None:
         )
 
 
+async def _read_upload_with_limit(
+    file: UploadFile,
+    max_bytes: int,
+) -> bytes:
+    """
+    Read an uploaded file in chunks while enforcing its size limit.
+
+    Reading max_bytes + 1 allows us to detect oversized uploads
+    without loading an arbitrarily large file into memory.
+    """
+
+    chunks: list[bytes] = []
+    total_size = 0
+    chunk_size = 1024 * 1024  # Read at most 1 MB per iteration.
+
+    while True:
+        remaining = max_bytes + 1 - total_size
+
+        if remaining <= 0:
+            break
+
+        chunk = await file.read(min(chunk_size, remaining))
+
+        if not chunk:
+            break
+
+        chunks.append(chunk)
+        total_size += len(chunk)
+
+        if total_size > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"Image size must not exceed "
+                    f"{settings.MAX_UPLOAD_SIZE_MB} MB."
+                ),
+            )
+
+    if total_size == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The uploaded file is empty.",
+        )
+
+    return b"".join(chunks)
+
+
 async def _get_owned_image(
     image_id: str,
     current_user: dict,
 ) -> dict:
     """
-    Retrieve an image only when it belongs to the authenticated user.
+    Retrieve an image belonging to the authenticated user only.
 
-    Checking ownership in MongoDB prevents users from accessing another
-    person's images simply by guessing or obtaining an image ID.
+    Missing images and images owned by another account return
+    the same response to prevent ownership information leakage.
     """
 
     _validate_image_id(image_id)
 
-    image_document = await get_database()["images"].find_one({
+    document = await get_database()["images"].find_one({
         "image_id": image_id,
         "owner_id": str(current_user["_id"]),
     })
 
-    if not image_document:
-        # Use the same response for missing and non-owned images.
-        # This avoids revealing whether another user's image exists.
+    if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Image not found.",
         )
 
-    return image_document
+    return document
 
 
 def _image_response(document: dict) -> dict:
-    """Convert a MongoDB image document into a safe API response."""
+    """
+    Convert an image document into a frontend-safe response.
+
+    Internal filesystem paths and ownership identifiers are
+    deliberately excluded from the response.
+    """
+
+    image_id = document["image_id"]
 
     return {
-        "image_id": document["image_id"],
-        "original_filename": document["original_filename"],
-        "original_format": document["original_format"],
-        "output_format": document["output_format"],
-        "width": document["width"],
-        "height": document["height"],
-        "has_alpha": document["has_alpha"],
-        "processing_time_ms": document["processing_time_ms"],
-        "file_size_bytes": document["file_size_bytes"],
-        "created_at": document["created_at"],
-        "download_url": f"/api/v1/images/{document['image_id']}/download",
-        "original_url": f"/api/v1/images/{document['image_id']}/original",
-        "thumbnail_url": f"/api/v1/images/{document['image_id']}/thumbnail",
+        "image_id": image_id,
+        "original_filename": document.get(
+            "original_filename",
+            "uploaded_image",
+        ),
+        "original_format": document.get("original_format", ""),
+        "output_format": document.get("output_format", ""),
+        "width": document.get("width", 0),
+        "height": document.get("height", 0),
+        "has_alpha": document.get("has_alpha", False),
+        "processing_time_ms": document.get(
+            "processing_time_ms",
+            0,
+        ),
+        "file_size_bytes": document.get("file_size_bytes", 0),
+        "created_at": document.get("created_at"),
+        "download_url": (
+            f"/api/v1/images/{image_id}/download"
+        ),
+        "original_url": (
+            f"/api/v1/images/{image_id}/original"
+        ),
+        "thumbnail_url": (
+            f"/api/v1/images/{image_id}/thumbnail"
+        ),
     }
 
+
+def _safe_stored_path(
+    stored_path: str | None,
+    label: str,
+) -> Path:
+    """
+    Resolve a database-stored file path and verify that it exists.
+
+    Paths are created by the storage service, not supplied by clients.
+    Missing files are reported without exposing server filesystem paths.
+    """
+
+    if not stored_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{label} file not found.",
+        )
+
+    path = Path(stored_path).expanduser()
+
+    if not path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{label} file not found.",
+        )
+
+    return path
+
+
+# -------------------------------------------------------------
+# Image enhancement endpoint
+# -------------------------------------------------------------
 
 @router.post(
     "/enhance",
@@ -175,80 +276,80 @@ async def enhance_image(
     """
     Upload and enhance an image for the authenticated user.
 
-    The frontend sends:
-    - file: The original image.
-    - params_json: EnhancementParams fields encoded as JSON.
-    - output_format: Requested output format.
-    - quality: Output quality from 10 to 100.
+    The request contains:
+    - file: Original image upload.
+    - params_json: Enhancement parameters encoded as JSON.
+    - output_format: JPEG, PNG or WEBP.
+    - quality: Output quality between 10 and 100.
 
-    The backend processes the image, stores the files and creates
-    a MongoDB metadata record associated with the current user.
+    The operation creates original, enhanced and thumbnail files,
+    then stores their metadata in the user's MongoDB image history.
     """
 
-    # Read the uploaded bytes and enforce the configured file-size limit.
-    raw_bytes = await file.read()
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
-    if not raw_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The uploaded file is empty.",
-        )
-
-    if len(raw_bytes) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=(
-                f"Image size must not exceed "
-                f"{settings.MAX_UPLOAD_SIZE_MB} MB."
-            ),
-        )
-
-    # Parse and validate the processing settings.
-    try:
-        raw_params = json.loads(params_json)
-
-        if not isinstance(raw_params, dict):
-            raise ValueError(
-                "Enhancement settings must be a JSON object."
-            )
-
-        params = EnhancementParams.from_dict(raw_params)
-
-    except (json.JSONDecodeError, TypeError, ValueError) as error:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid enhancement settings: {error}",
-        ) from error
-
-    # Normalize the requested output format.
-    output_format = output_format.strip().lower()
-
-    if output_format == "jpg":
-        output_format = "jpeg"
-
-    if output_format not in {"jpeg", "png", "webp"}:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Output format must be JPEG, PNG, or WEBP.",
-        )
-
-    # Enforce a valid output-quality range.
-    if not 10 <= quality <= 100:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Quality must be between 10 and 100.",
-        )
-
-    image_id = new_id("img_")
-
-    # Keep track of saved files so that partial failures can be cleaned up.
+    # Track every created file so partial failures can be cleaned up.
     saved_paths: list[Path] = []
 
     try:
-        # Pillow checks the actual file content. We do not rely only on
-        # the browser-provided Content-Type header.
-        source_image, detected_format = validate_and_open_image(
+        # -----------------------------------------------------
+        # 1. Read and validate the uploaded file
+        # -----------------------------------------------------
+
+        raw_bytes = await _read_upload_with_limit(
+            file,
+            max_bytes,
+        )
+
+        # -----------------------------------------------------
+        # 2. Parse processing parameters
+        # -----------------------------------------------------
+
+        try:
+            raw_params = json.loads(params_json)
+
+            if not isinstance(raw_params, dict):
+                raise ValueError(
+                    "Enhancement settings must be a JSON object."
+                )
+
+            params = EnhancementParams.from_dict(raw_params)
+
+        except (json.JSONDecodeError, TypeError, ValueError) as error:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid enhancement settings: {error}",
+            ) from error
+
+        # -----------------------------------------------------
+        # 3. Validate output format and quality
+        # -----------------------------------------------------
+
+        output_format = output_format.strip().lower()
+
+        if output_format == "jpg":
+            output_format = "jpeg"
+
+        if output_format not in {"jpeg", "png", "webp"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Output format must be JPEG, PNG, or WEBP.",
+            )
+
+        if not 10 <= quality <= 100:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Quality must be between 10 and 100.",
+            )
+
+        # -----------------------------------------------------
+        # 4. Validate the actual image content
+        # -----------------------------------------------------
+
+        # Pillow operations are synchronous, so move validation
+        # into a worker thread instead of blocking the event loop.
+        source_image, detected_format = await run_in_threadpool(
+            validate_and_open_image,
             raw_bytes,
             _allowed_formats(),
         )
@@ -263,30 +364,48 @@ async def enhance_image(
                 detail="This image format is not supported.",
             )
 
-        # Run the existing processing engine before writing files.
-        enhanced_image, duration_ms, has_alpha = process_image(
-            source_image,
-            params,
-            _processing_settings(),
+        # -----------------------------------------------------
+        # 5. Process the image
+        # -----------------------------------------------------
+
+        enhanced_image, duration_ms, has_alpha = (
+            await run_in_threadpool(
+                process_image,
+                source_image,
+                params,
+                _processing_settings(),
+            )
         )
 
-        # JPEG cannot preserve transparency. Use PNG when necessary.
+        # JPEG cannot represent transparent pixels.
         if has_alpha and output_format == "jpeg":
             output_format = "png"
 
-        encoded_image = encode_image(
+        # -----------------------------------------------------
+        # 6. Encode the output and generate its thumbnail
+        # -----------------------------------------------------
+
+        encoded_image = await run_in_threadpool(
+            encode_image,
             enhanced_image,
             output_format,
             quality=quality,
             strip_exif=True,
         )
 
+        thumbnail_bytes = await run_in_threadpool(
+            make_thumbnail,
+            enhanced_image,
+        )
+
         output_ext = FORMAT_EXTENSIONS[output_format.upper()]
 
-        # Generate a smaller preview image for the frontend.
-        thumbnail_bytes = make_thumbnail(enhanced_image)
+        # -----------------------------------------------------
+        # 7. Save generated files
+        # -----------------------------------------------------
 
-        # Save the files only after successful processing.
+        image_id = new_id("img_")
+
         original_path = save_original(
             image_id,
             raw_bytes,
@@ -308,14 +427,21 @@ async def enhance_image(
         )
         saved_paths.append(thumbnail_path)
 
-        # Store metadata separately from the image bytes.
-        # owner_id is the authenticated user's MongoDB identifier.
+        # -----------------------------------------------------
+        # 8. Prepare MongoDB metadata
+        # -----------------------------------------------------
+
+        # Remove directory components from the supplied filename.
+        original_filename = (
+            (file.filename or "uploaded_image")
+            .replace("\\", "/")
+            .split("/")[-1]
+        )
+
         image_document = {
             "image_id": image_id,
             "owner_id": str(current_user["_id"]),
-            "original_filename": Path(
-                file.filename or "uploaded_image"
-            ).name,
+            "original_filename": original_filename,
             "original_format": detected_format.lower(),
             "output_format": output_format,
             "width": enhanced_image.width,
@@ -328,11 +454,21 @@ async def enhance_image(
             "thumbnail_path": str(thumbnail_path),
             "processing_parameters": raw_params,
             "created_at": datetime.now(timezone.utc),
-
         }
 
-        # Persist the image record in MongoDB.
-        await get_database()["images"].insert_one(image_document)
+        # -----------------------------------------------------
+        # 9. Persist the image record
+        # -----------------------------------------------------
+
+        await get_database()["images"].insert_one(
+            image_document
+        )
+
+        logger.info(
+            "Image %s processed successfully for user %s",
+            image_id,
+            str(current_user["_id"]),
+        )
 
         return {
             "message": "Image enhanced successfully.",
@@ -340,13 +476,13 @@ async def enhance_image(
         }
 
     except HTTPException:
-        # Preserve intentional API validation errors.
+        # Preserve intentional API errors and clean partial files.
         for path in saved_paths:
             remove_file_if_exists(str(path))
         raise
 
     except Exception as error:
-        # If processing or database insertion fails, remove partial files.
+        # A database failure must not leave partially saved files.
         for path in saved_paths:
             remove_file_if_exists(str(path))
 
@@ -355,16 +491,18 @@ async def enhance_image(
             str(current_user["_id"]),
         )
 
-        # Do not expose internal filesystem or database details.
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Image processing failed. Please try again.",
         ) from error
 
     finally:
-        # Release the uploaded file handle after processing.
         await file.close()
 
+
+# -------------------------------------------------------------
+# Image history endpoint
+# -------------------------------------------------------------
 
 @router.get("/")
 async def get_image_history(
@@ -373,14 +511,9 @@ async def get_image_history(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Retrieve the authenticated user's image-processing history.
-
-    Pagination keeps responses manageable when a user has processed
-    many images. MongoDB filtering ensures users only see their own
-    image records.
+    Retrieve the authenticated user's paginated image history.
     """
 
-    # Reject invalid pagination values.
     if page < 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -395,7 +528,6 @@ async def get_image_history(
 
     collection = get_database()["images"]
 
-    # Only retrieve records belonging to the authenticated user.
     query = {
         "owner_id": str(current_user["_id"]),
     }
@@ -424,70 +556,81 @@ async def get_image_history(
     }
 
 
+# -------------------------------------------------------------
+# Individual image details
+# -------------------------------------------------------------
+
 @router.get("/{image_id}")
 async def get_image_details(
     image_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Return metadata for an image owned by the authenticated user."""
+    """Retrieve metadata for an image owned by the current user."""
 
-    image_document = await _get_owned_image(
+    document = await _get_owned_image(
         image_id,
         current_user,
     )
 
     return {
         "message": "Image details retrieved successfully.",
-        "image": _image_response(image_document),
+        "image": _image_response(document),
     }
 
+
+# -------------------------------------------------------------
+# Enhanced image download
+# -------------------------------------------------------------
 
 @router.get("/{image_id}/download")
 async def download_enhanced_image(
     image_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Download the enhanced image after checking ownership."""
+    """Download the enhanced output after verifying ownership."""
 
-    image_document = await _get_owned_image(
+    document = await _get_owned_image(
         image_id,
         current_user,
     )
 
-    image_path = Path(image_document["enhanced_path"])
+    image_path = _safe_stored_path(
+        document.get("enhanced_path"),
+        "Enhanced image",
+    )
 
-    if not image_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Enhanced image file not found.",
-        )
+    media_type = FORMAT_MEDIA_TYPES.get(
+        document.get("output_format", "").lower(),
+        "application/octet-stream",
+    )
 
     return FileResponse(
         path=image_path,
         filename=image_path.name,
-        media_type="application/octet-stream",
+        media_type=media_type,
     )
 
+
+# -------------------------------------------------------------
+# Thumbnail retrieval
+# -------------------------------------------------------------
 
 @router.get("/{image_id}/thumbnail")
 async def get_image_thumbnail(
     image_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Return the image thumbnail after checking ownership."""
+    """Retrieve an image thumbnail after verifying ownership."""
 
-    image_document = await _get_owned_image(
+    document = await _get_owned_image(
         image_id,
         current_user,
     )
 
-    thumbnail_path = Path(image_document["thumbnail_path"])
-
-    if not thumbnail_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Image thumbnail not found.",
-        )
+    thumbnail_path = _safe_stored_path(
+        document.get("thumbnail_path"),
+        "Thumbnail",
+    )
 
     media_type = (
         "image/png"
@@ -501,32 +644,42 @@ async def get_image_thumbnail(
     )
 
 
+# -------------------------------------------------------------
+# Original image download
+# -------------------------------------------------------------
+
 @router.get("/{image_id}/original")
 async def download_original_image(
     image_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Download the original upload after checking ownership."""
+    """Download the original uploaded image after ownership checks."""
 
-    image_document = await _get_owned_image(
+    document = await _get_owned_image(
         image_id,
         current_user,
     )
 
-    original_path = Path(image_document["original_path"])
+    original_path = _safe_stored_path(
+        document.get("original_path"),
+        "Original image",
+    )
 
-    if not original_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Original image file not found.",
-        )
+    media_type = FORMAT_MEDIA_TYPES.get(
+        document.get("original_format", "").lower(),
+        "application/octet-stream",
+    )
 
     return FileResponse(
         path=original_path,
         filename=original_path.name,
-        media_type="application/octet-stream",
+        media_type=media_type,
     )
 
+
+# -------------------------------------------------------------
+# Image deletion
+# -------------------------------------------------------------
 
 @router.delete("/{image_id}")
 async def delete_image(
@@ -534,20 +687,19 @@ async def delete_image(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Delete an image owned by the authenticated user.
+    Delete an image belonging to the authenticated user.
 
-    The MongoDB record is checked and deleted using both image ID
-    and owner ID. Associated files are then removed from storage.
+    The database record is removed first. Associated file cleanup
+    follows, with failures logged for later maintenance.
     """
 
-    image_document = await _get_owned_image(
+    document = await _get_owned_image(
         image_id,
         current_user,
     )
 
     collection = get_database()["images"]
 
-    # Delete the database record using the same ownership conditions.
     result = await collection.delete_one({
         "image_id": image_id,
         "owner_id": str(current_user["_id"]),
@@ -559,16 +711,24 @@ async def delete_image(
             detail="Image not found.",
         )
 
-    # Remove all stored versions of the deleted image.
-    stored_paths = [
-        image_document.get("original_path"),
-        image_document.get("enhanced_path"),
-        image_document.get("thumbnail_path"),
-    ]
+    stored_paths = (
+        document.get("original_path"),
+        document.get("enhanced_path"),
+        document.get("thumbnail_path"),
+    )
 
     for stored_path in stored_paths:
         if stored_path:
-            remove_file_if_exists(stored_path)
+            try:
+                remove_file_if_exists(stored_path)
+            except Exception:
+                # The database deletion has already succeeded.
+                # Log cleanup failures instead of reporting a false
+                # deletion failure to the client.
+                logger.exception(
+                    "File cleanup failed for image %s",
+                    image_id,
+                )
 
     logger.info(
         "Image %s deleted by user %s",

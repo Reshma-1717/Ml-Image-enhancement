@@ -31,3 +31,5 @@ htmlcov/
 
 # Local MongoDB backup - never upload to GitHub
 lumina_backup/
+# Runtime image storage (uploads, outputs and thumbnails)
+storage/
