@@ -1,11 +1,17 @@
+
 /*
  * backend-save.js — Backend-powered image export.
  *
- * The editor continues using Canvas for instant previews.
- * When the user exports, this module sends the original image and
- * selected enhancement parameters to FastAPI. The backend processes
- * and stores the enhanced result, then the browser downloads that file.
+ * Responsibilities:
+ * 1. Send the original image and editing parameters to FastAPI.
+ * 2. Let the backend perform authoritative image processing.
+ * 3. Save the result in backend storage and MongoDB history.
+ * 4. Download the enhanced image for the user.
+ *
+ * The browser continues using Canvas for instant editing previews.
+ * Backend processing happens only when the user explicitly exports.
  */
+
 (function () {
     "use strict";
 
@@ -19,18 +25,38 @@
     let exportInProgress = false;
 
     /**
-     * Read the selected export format and normalize JPG to JPEG.
+     * Get the original filename from the current editor state.
+     *
+     * The upload module uses original_filename. The filename
+     * fallback supports any older image objects still in memory.
+     */
+    function getOriginalFilename() {
+        const image = Lumina.state.currentImage;
+
+        return (
+            image.original_filename ||
+            image.filename ||
+            "lumina_image.png"
+        );
+    }
+
+    /**
+     * Read the selected output format.
+     * Normalize JPG to JPEG for the backend API.
      */
     function getExportFormat() {
         const selector = document.getElementById("export-format");
-        const selected = selector ? selector.value.toLowerCase() : "webp";
+
+        const selected = selector
+            ? selector.value.toLowerCase()
+            : "webp";
 
         return selected === "jpg" ? "jpeg" : selected;
     }
 
     /**
-     * Read export quality when the quality control is available.
-     * The backend expects a value between 10 and 100.
+     * Read and validate the selected export quality.
+     * The backend accepts values between 10 and 100.
      */
     function getExportQuality() {
         const qualityControl =
@@ -47,7 +73,7 @@
     }
 
     /**
-     * Trigger a browser download from a backend-generated Blob.
+     * Trigger a browser download using a backend-generated Blob.
      */
     function downloadBlob(blob, filename) {
         const url = URL.createObjectURL(blob);
@@ -55,6 +81,7 @@
 
         link.href = url;
         link.download = filename;
+
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -69,14 +96,22 @@
     async function downloadThroughBackend() {
         if (exportInProgress) return;
 
-        const { state, backendApi, toast, setLoading } = Lumina;
+        const {
+            state,
+            backendApi,
+            toast,
+            setLoading
+        } = Lumina;
 
         if (!state.currentImage || !state.sourceCanvas) {
             toast("Upload an image before exporting.", "error");
             return;
         }
 
-        if (!backendApi || typeof backendApi.enhanceImage !== "function") {
+        if (
+            !backendApi ||
+            typeof backendApi.enhanceImage !== "function"
+        ) {
             toast("Backend image service is not available.", "error");
             return;
         }
@@ -85,50 +120,69 @@
         setLoading(true, "Processing and saving image...");
 
         try {
-            // Send the original canvas and current editor settings.
+            // Use the correct filename property from image-upload.js.
+            const originalFilename = getOriginalFilename();
+
+            // Send the original source canvas and selected settings.
             const result = await backendApi.enhanceImage({
                 sourceCanvas: state.sourceCanvas,
-                filename: state.currentImage.filename || "lumina_image.png",
+                filename: originalFilename,
                 params: state.params,
                 outputFormat: getExportFormat(),
-                quality: getExportQuality(),
+                quality: getExportQuality()
             });
 
-            // The API response should identify the newly saved image.
+            // Confirm that the backend returned a persistent image ID.
             const imageId = result.image_id || result.id;
 
             if (!imageId) {
                 throw new Error(
-                    "The backend saved response did not include an image ID."
+                    "The backend response did not include an image ID."
                 );
             }
 
-            // Retrieve the actual enhanced file from backend storage.
-            const blob = await backendApi.downloadImage(imageId, "download");
+            // Retrieve the processed image using authenticated access.
+            const blob = await backendApi.downloadImage(
+                imageId,
+                "download"
+            );
 
             const extension = getExportFormat() === "jpeg"
                 ? "jpg"
                 : getExportFormat();
 
-            const baseName = (
-                state.currentImage.filename || "lumina_image"
-            ).replace(/\.[^/.]+$/, "");
+            // Remove the original extension before adding the suffix.
+            const baseName = originalFilename
+                .replace(/\.[^/.]+$/, "");
 
-            downloadBlob(blob, `${baseName}_enhanced.${extension}`);
+            downloadBlob(
+                blob,
+                `${baseName}_enhanced.${extension}`
+            );
 
-            // Keep the backend image identifier for later history integration.
+            // Retain the backend record ID for future editor operations.
             state.currentImage.backend_image_id = imageId;
 
-            toast("Enhanced image saved and downloaded.", "success");
+            toast(
+                "Enhanced image saved and downloaded.",
+                "success"
+            );
+
         } catch (error) {
             console.error("Backend export failed:", error);
-            toast(error.message || "Could not export the image.", "error");
+
+            toast(
+                error.message || "Could not export the image.",
+                "error"
+            );
+
         } finally {
             exportInProgress = false;
             setLoading(false);
         }
     }
 
-    // Replace the existing export handler with the backend-powered version.
+    // Replace the browser-only export handler with backend processing.
     Lumina.downloadCurrent = downloadThroughBackend;
+
 })();

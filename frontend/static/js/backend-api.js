@@ -25,7 +25,9 @@
         return;
     }
 
-    const API_BASE = "/api/v1/images";
+    // Separate API endpoints for image operations and batch history.
+const API_BASE = "/api/v1/images";
+const BATCH_API_BASE = "/api/v1/batches";
 
     const ACCESS_TOKEN_KEY = "lumina_access_token";
 
@@ -36,54 +38,55 @@
         return sessionStorage.getItem(ACCESS_TOKEN_KEY);
     }
 
-    /**
-     * Make an authenticated request to the image API.
-     *
-     * FormData requests are allowed to set their own Content-Type
-     * headers so the browser can generate the multipart boundary.
-     */
-    async function request(endpoint, options = {}) {
-        const token = getAccessToken();
 
-        if (!token) {
-            throw new Error(
-                "Your session has expired. Please sign in again."
-            );
-        }
+/**
+ * Make an authenticated request to the backend.
+ *
+ * The optional apiBase allows this helper to communicate with
+ * both the image API and the batch-history API without duplicating
+ * authentication and error-handling logic.
+ */
+async function request(endpoint, options = {}, apiBase = API_BASE) {
+    const token = getAccessToken();
 
-        const headers = new Headers(options.headers || {});
-
-        headers.set("Authorization", `Bearer ${token}`);
-
-        const response = await fetch(
-            `${API_BASE}${endpoint}`,
-            {
-                ...options,
-                headers,
-            }
+    if (!token) {
+        throw new Error(
+            "Your session has expired. Please sign in again."
         );
-
-        if (response.status === 401) {
-            throw new Error(
-                "Authentication expired. Please sign in again."
-            );
-        }
-
-        if (!response.ok) {
-            let message = "The image request failed.";
-
-            try {
-                const data = await response.json();
-                message = data.detail || data.message || message;
-            } catch {
-                // Keep the default error when the response is not JSON.
-            }
-
-            throw new Error(message);
-        }
-
-        return response;
     }
+
+    const headers = new Headers(options.headers || {});
+    headers.set("Authorization", `Bearer ${token}`);
+
+    const response = await fetch(
+        `${apiBase}${endpoint}`,
+        {
+            ...options,
+            headers,
+        }
+    );
+
+    if (response.status === 401) {
+        throw new Error(
+            "Authentication expired. Please sign in again."
+        );
+    }
+
+    if (!response.ok) {
+        let message = "The backend request failed.";
+
+        try {
+            const data = await response.json();
+            message = data.detail || data.message || message;
+        } catch {
+            // Retain the default message for non-JSON responses.
+        }
+
+        throw new Error(message);
+    }
+
+    return response;
+}
 
     /**
      * Convert a Canvas into a PNG Blob.
@@ -225,13 +228,51 @@
         return response.json();
     }
 
-    // Expose one organized API interface to the other frontend modules.
-    Lumina.backendApi = {
-        enhanceImage,
-        getHistory,
-        getImage,
-        downloadImage,
-        deleteImage,
-    };
+    
+// Expose one organized API interface to the other frontend modules.
+Lumina.backendApi = {
+    enhanceImage,
+    getHistory,
+    getImage,
+    downloadImage,
+    deleteImage,
 
+
+/**
+ * Save a completed batch summary in MongoDB.
+ */
+async createBatch(batchData) {
+    const response = await request(
+        "/",
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(batchData),
+        },
+        BATCH_API_BASE
+    );
+
+    return response.json();
+},
+
+/**
+ * Retrieve the authenticated user's saved batch history.
+ */
+async getBatches(page = 1, limit = 20) {
+    const query = new URLSearchParams({
+        page: String(page),
+        limit: String(limit),
+    });
+
+    const response = await request(
+        `/?${query.toString()}`,
+        {},
+        BATCH_API_BASE
+    );
+
+    return response.json();
+},
+};
 })();

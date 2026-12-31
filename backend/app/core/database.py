@@ -129,6 +129,27 @@ async def create_database_indexes():
     print("MongoDB indexes created successfully.")
 
 
+    # ----------------------------------------------------------
+    # BATCHES COLLECTION
+    # ----------------------------------------------------------
+
+    batches = db["batches"]
+
+    # Every batch receives a unique identifier.
+    await batches.create_index(
+        [("batch_id", 1)],
+        unique=True,
+        name="unique_batch_id",
+    )
+
+    # Efficiently retrieve only batches belonging to one user.
+    await batches.create_index(
+        [("owner_id", 1), ("created_at", -1)],
+        name="user_batch_history",
+    )
+
+
+
 def get_database():
     """
     Return the active MongoDB database instance.

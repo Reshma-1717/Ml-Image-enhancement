@@ -3,16 +3,17 @@
  * app.js — Batch, History, Profile & App Bootstrap
  *
  * Responsibilities:
- * 1. Manage browser-based batch image processing.
- * 2. Retrieve and manage persistent image history through FastAPI.
- * 3. Update user profiles and passwords through authenticated APIs.
- * 4. Initialize application modules and navigation.
+ * 1. Process multiple images through the authenticated FastAPI backend.
+ * 2. Save and retrieve persistent batch history from MongoDB.
+ * 3. Retrieve and manage persistent image history.
+ * 4. Update user profiles and passwords through authenticated APIs.
+ * 5. Initialize application modules and navigation.
  *
  * Architecture:
- * - Browser Canvas handles live image editing and batch previews.
- * - FastAPI and MongoDB handle persistent single-image history.
- * - Authentication and account changes use backend endpoints.
- * - Batch metadata is stored locally and associated with its owner.
+ * - Browser Canvas prepares source images for backend processing.
+ * - FastAPI processes images and saves their files and metadata.
+ * - MongoDB stores image records and persistent batch summaries.
+ * - Backend ownership checks isolate each user's records.
  * - No admin dashboard or admin user-management functionality.
  */
 
@@ -22,9 +23,9 @@
   const Lumina = window.Lumina;
 
   const {
-    $, qsa, state, store, saveStore, addLog, toast, setLoading,
-    formatBytes, escapeHtml, uid, defaultParams,
-    loadImageEl, renderCanvasPipeline, renderAppChrome, switchView,
+    $, qsa, state, store, addLog, toast, setLoading,
+    formatBytes, escapeHtml, defaultParams,
+    loadImageEl, renderAppChrome, switchView,
   } = Lumina;
 
   // ==========================================================
@@ -84,20 +85,70 @@
     return state.user?.id ? String(state.user.id) : null;
   }
 
+  // ==========================================================
+  // Persistent Batch History
+  // ==========================================================
+
+  // This array contains records retrieved from MongoDB.
+  // It is not used as a localStorage persistence mechanism.
+  let backendBatchItems = [];
+
   /**
-   * Return only batch records owned by the current user.
-   * Records without an owner are deliberately excluded.
+   * Return batch records retrieved for the authenticated user.
+   * The backend performs the actual ownership filtering.
    */
   function getCurrentUserBatches() {
-    const userId = getCurrentUserId();
+    return backendBatchItems;
+  }
 
-    if (!userId) {
-      return [];
+  /**
+   * Retrieve and display persistent batch history from MongoDB.
+   */
+  async function loadBatches() {
+    const container = $("batch-list");
+
+    container.innerHTML = `
+      <div class="empty-state">Loading batch history...</div>
+    `;
+
+    try {
+      const response = await Lumina.backendApi.getBatches(1, 100);
+
+      backendBatchItems = response.batches || [];
+
+      container.innerHTML = backendBatchItems.length
+        ? backendBatchItems.map((batch) => `
+            <div class="batch-item">
+              <div>
+                <strong>
+                  ${escapeHtml(batch.name || "Batch Enhancement")}
+                </strong>
+                <small>
+                  ${Number(batch.completed_count) || 0}/${Number(batch.total_count) || 0} done
+                  · ${Number(batch.total_ms) || 0} ms
+                  · ${new Date(batch.created_at).toLocaleString()}
+                </small>
+              </div>
+
+              <span class="status-pill status-ok">
+                ${Number(batch.failed_count) > 0 ? "partial" : "done"}
+              </span>
+            </div>
+          `).join("")
+        : `<div class="empty-state">No batch jobs yet.</div>`;
+
+    } catch (error) {
+      console.error("Batch history loading failed:", error);
+
+      backendBatchItems = [];
+
+      container.innerHTML = `
+        <div class="empty-state">
+          Could not load batch history.
+          Please refresh or sign in again.
+        </div>
+      `;
     }
-
-    return store.batches.filter(
-      (batch) => String(batch.user_id || "") === userId
-    );
   }
 
   // ==========================================================
@@ -105,33 +156,12 @@
   // ==========================================================
 
   /**
-   * Display only batch jobs belonging to the signed-in user.
+   * Register batch controls and process selected images through
+   * the authenticated FastAPI backend.
    *
-   * Batch processing currently runs in the browser.
-   * Its metadata is stored locally, not through a backend API.
-   */
-  function loadBatches() {
-    const userBatches = getCurrentUserBatches();
-
-    $("batch-list").innerHTML = userBatches.length
-      ? userBatches.map((batch) => `
-          <div class="batch-item">
-            <div>
-              <strong>${escapeHtml(batch.name || "Batch Enhancement")}</strong>
-              <small>
-                ${Number(batch.completed_count) || 0}/${Number(batch.total_count) || 0} done
-                · ${Number(batch.total_ms) || 0} ms
-                · ${new Date(batch.created_at).toLocaleString()}
-              </small>
-            </div>
-            <span class="status-pill status-ok">done</span>
-          </div>
-        `).join("")
-      : `<div class="empty-state">No batch jobs yet.</div>`;
-  }
-
-  /**
-   * Register batch controls and process selected images.
+   * Each successful image is saved as an individual image record.
+   * Once processing finishes, the batch summary is saved separately
+   * through the persistent batch-history API.
    */
   function initBatch() {
     $("batch-denoise").addEventListener("input", (event) => {
@@ -155,14 +185,17 @@
     $("batch-form").addEventListener("submit", async (event) => {
       event.preventDefault();
 
-      // Every new batch must belong to an authenticated user.
-      const userId = getCurrentUserId();
-
-      if (!userId) {
-        return toast("Please sign in before processing a batch.", "error");
+      // Only authenticated users can process and save images.
+      if (!getCurrentUserId()) {
+        return toast(
+          "Please sign in before processing a batch.",
+          "error"
+        );
       }
 
-      const files = Array.from($("batch-files-input").files || []);
+      const files = Array.from(
+        $("batch-files-input").files || []
+      );
 
       if (!files.length) {
         return toast("Select at least one image.", "error");
@@ -170,20 +203,44 @@
 
       if (files.length > store.settings.max_batch_size) {
         return toast(
-          `Max batch size is ${store.settings.max_batch_size}.`,
+          `Maximum batch size is ${store.settings.max_batch_size}.`,
           "error"
         );
       }
 
-      const format = $("batch-format").value;
-      const quality = Number($("batch-quality").value) / 100;
+      // Validate every selected file before starting processing.
+      const allowedFormats = store.settings.allowed_formats;
+      const maxBytes =
+        store.settings.max_upload_size_mb * 1024 * 1024;
 
-      const mime = ["jpg", "jpeg"].includes(format)
-        ? "image/jpeg"
-        : format === "webp"
-          ? "image/webp"
-          : "image/png";
+      for (const file of files) {
+        const extension = (
+          file.name.split(".").pop() || ""
+        ).toLowerCase();
 
+        if (!allowedFormats.includes(extension)) {
+          return toast(
+            `${file.name}: unsupported image format.`,
+            "error"
+          );
+        }
+
+        if (file.size > maxBytes) {
+          return toast(
+            `${file.name}: exceeds the ${store.settings.max_upload_size_mb} MB limit.`,
+            "error"
+          );
+        }
+      }
+
+      const format = $("batch-format").value.toLowerCase();
+
+      const quality = Math.max(
+        10,
+        Math.min(100, Number($("batch-quality").value) || 92)
+      );
+
+      // Build the flat processing-parameter object expected by FastAPI.
       const recipe = {
         ...defaultParams(),
         ai_enhance: $("batch-ai").checked,
@@ -194,31 +251,46 @@
         sharpen: Number($("batch-sharpen").value),
       };
 
-      setLoading(true, `Processing ${files.length} image(s)...`);
-
       const startTime = performance.now();
+
       let completed = 0;
       let failed = 0;
 
+      setLoading(
+        true,
+        `Preparing batch of ${files.length} images...`
+      );
+
       try {
-        for (const file of files) {
-          let objectUrl = null;
+        // Process images sequentially to avoid excessive concurrent
+        // uploads and unnecessary memory usage in the browser.
+        for (let index = 0; index < files.length; index++) {
+          const file = files[index];
+
+          setLoading(
+            true,
+            `Processing image ${index + 1} of ${files.length}: ${file.name}`
+          );
 
           try {
+            // Read the original selected file.
             const dataUrl = await new Promise((resolve, reject) => {
               const reader = new FileReader();
 
               reader.onload = () => resolve(reader.result);
-              reader.onerror = () => reject(
-                new Error(`Could not read ${file.name}.`)
-              );
+
+              reader.onerror = () => {
+                reject(new Error(`Could not read ${file.name}.`));
+              };
 
               reader.readAsDataURL(file);
             });
 
             const image = await loadImageEl(dataUrl);
 
+            // Prepare an untouched source canvas for backend processing.
             const sourceCanvas = document.createElement("canvas");
+
             sourceCanvas.width = image.naturalWidth;
             sourceCanvas.height = image.naturalHeight;
 
@@ -230,36 +302,46 @@
 
             context.drawImage(image, 0, 0);
 
-            const { canvas } = renderCanvasPipeline(
+            // Upload the source and processing recipe to FastAPI.
+            const result = await Lumina.backendApi.enhanceImage({
               sourceCanvas,
-              recipe
-            );
-
-            const blob = await new Promise((resolve, reject) => {
-              canvas.toBlob(
-                (result) => {
-                  if (!result) {
-                    reject(new Error("Could not export processed image."));
-                    return;
-                  }
-
-                  resolve(result);
-                },
-                mime,
-                quality
-              );
+              filename: file.name,
+              params: recipe,
+              outputFormat: format,
+              quality,
             });
 
-            objectUrl = URL.createObjectURL(blob);
+            if (!result || !result.image_id) {
+              throw new Error(
+                "The backend did not return a saved image ID."
+              );
+            }
 
-            const link = document.createElement("a");
-            link.href = objectUrl;
-            link.download =
-              `${file.name.replace(/\.[^.]+$/, "")}_enhanced.${format}`;
+            // Download the actual backend-generated enhanced image.
+            const blob = await Lumina.backendApi.downloadImage(
+              result.image_id,
+              "download"
+            );
 
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
+            const objectUrl = URL.createObjectURL(blob);
+
+            try {
+              const link = document.createElement("a");
+
+              link.href = objectUrl;
+              link.download =
+                `${file.name.replace(/\.[^.]+$/, "")}_enhanced.${format}`;
+
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+
+            } finally {
+              // Release the temporary URL after download begins.
+              window.setTimeout(() => {
+                URL.revokeObjectURL(objectUrl);
+              }, 1500);
+            }
 
             completed++;
 
@@ -267,63 +349,82 @@
             failed++;
 
             console.error(
-              `Batch processing failed for ${file.name}:`,
+              `Backend batch processing failed for ${file.name}:`,
               error
             );
-
-          } finally {
-            // Allow the browser to begin downloading before cleanup.
-            if (objectUrl) {
-              window.setTimeout(() => {
-                URL.revokeObjectURL(objectUrl);
-              }, 1500);
-            }
           }
         }
+
       } finally {
         setLoading(false);
       }
 
+      // Calculate total duration, including individual image processing.
       const totalMs = Math.round(performance.now() - startTime);
 
-      // Save the current user's ID with the batch metadata.
-      const batch = {
-        id: uid("bat"),
-        user_id: userId,
+      // Prepare the batch summary for the MongoDB API.
+      const batchData = {
         name: $("batch-name").value.trim() || "Batch Enhancement",
         completed_count: completed,
         failed_count: failed,
         total_count: files.length,
         total_ms: totalMs,
-        created_at: new Date().toISOString(),
       };
 
-      store.batches.unshift(batch);
-      saveStore();
+      let batchSaved = false;
 
-      addLog("batch_process", failed ? "partial" : "success", totalMs, {
-        completed,
-        failed,
-        total: files.length,
-      });
+      try {
+        // The backend generates the batch ID and assigns user ownership.
+        await Lumina.backendApi.createBatch(batchData);
+
+        batchSaved = true;
+
+      } catch (error) {
+        console.error("Could not save batch history:", error);
+      }
+
+      addLog(
+        "batch_process",
+        failed ? "partial" : "success",
+        totalMs,
+        {
+          completed,
+          failed,
+          total: files.length,
+        }
+      );
 
       $("batch-latest-result").classList.remove("hidden");
 
       $("batch-latest-result").innerHTML = `
-        <strong>${escapeHtml(batch.name)}</strong>
-        — ${completed}/${files.length} downloaded in ${totalMs} ms
+        <strong>${escapeHtml(batchData.name)}</strong>
+        — ${completed}/${files.length} successfully processed
+        in ${totalMs} ms
         ${failed ? `(${failed} failed)` : ""}
+        ${batchSaved ? " · Batch history saved" : " · Batch history could not be saved"}
       `;
 
       $("batch-files-input").value = "";
       $("batch-files-summary").textContent = "No files selected yet";
 
-      toast(
-        `Batch finished: ${completed} successful, ${failed} failed.`,
-        failed ? "info" : "success"
-      );
+      if (batchSaved) {
+        toast(
+          `Batch finished: ${completed} successful, ${failed} failed.`,
+          failed ? "info" : "success"
+        );
+      } else {
+        toast(
+          "Images were processed, but batch history could not be saved.",
+          "error"
+        );
+      }
 
-      loadBatches();
+      // Refresh both persistent image and batch history.
+      if (typeof Lumina.loadHistory === "function") {
+        await Lumina.loadHistory();
+      }
+
+      await loadBatches();
       loadProfile();
     });
   }
@@ -338,7 +439,7 @@
   const historyThumbnailUrls = new Map();
 
   /**
-   * Release thumbnail object URLs before refreshing history.
+   * Release cached thumbnail URLs before refreshing image history.
    */
   function clearHistoryThumbnailUrls() {
     for (const url of historyThumbnailUrls.values()) {
@@ -349,7 +450,7 @@
   }
 
   /**
-   * Retrieve a thumbnail using the authenticated backend API.
+   * Retrieve an authenticated thumbnail as a browser object URL.
    */
   async function getHistoryThumbnail(imageId) {
     if (historyThumbnailUrls.has(imageId)) {
@@ -369,7 +470,7 @@
   }
 
   /**
-   * Trigger a download using an authenticated backend response.
+   * Download a Blob through a temporary browser URL.
    */
   function downloadHistoryBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
@@ -388,7 +489,7 @@
   }
 
   /**
-   * Retrieve and display the user's saved images.
+   * Retrieve and display the authenticated user's saved images.
    */
   async function loadHistory() {
     const grid = $("history-grid");
@@ -440,6 +541,7 @@
 
           try {
             thumbnailUrl = await getHistoryThumbnail(image.image_id);
+
           } catch (error) {
             console.warn(
               "Could not load history thumbnail:",
@@ -448,7 +550,8 @@
             );
           }
 
-          const filename = image.original_filename || "Untitled image";
+          const filename =
+            image.original_filename || "Untitled image";
 
           const date = image.created_at
             ? new Date(image.created_at).toLocaleString()
@@ -521,7 +624,7 @@
 
       grid.innerHTML = cards.join("");
 
-      // Restore both the original and enhanced versions of a saved image.
+      // Open both original and enhanced versions in the editor.
       grid.querySelectorAll("[data-open-id]").forEach((button) => {
         button.addEventListener("click", async () => {
           const image = backendHistoryItems.find(
@@ -533,20 +636,29 @@
           try {
             setLoading(true, "Opening saved image...");
 
-            // Retrieve both versions from authenticated backend storage.
             const [originalBlob, enhancedBlob] = await Promise.all([
-              Lumina.backendApi.downloadImage(image.image_id, "original"),
-              Lumina.backendApi.downloadImage(image.image_id, "download"),
+              Lumina.backendApi.downloadImage(
+                image.image_id,
+                "original"
+              ),
+              Lumina.backendApi.downloadImage(
+                image.image_id,
+                "download"
+              ),
             ]);
 
-            // Convert downloaded files into data URLs for the editor.
+            // Convert backend files into data URLs for the editor.
             const blobToDataUrl = (blob) =>
               new Promise((resolve, reject) => {
                 const reader = new FileReader();
 
                 reader.onload = () => resolve(reader.result);
-                reader.onerror = () =>
-                  reject(new Error("Could not load saved image data."));
+
+                reader.onerror = () => {
+                  reject(
+                    new Error("Could not load saved image data.")
+                  );
+                };
 
                 reader.readAsDataURL(blob);
               });
@@ -556,14 +668,13 @@
               blobToDataUrl(enhancedBlob),
             ]);
 
-            // Load the original image as the editor's source.
             await Lumina.openImageFromDataUrl(
               image.original_filename || "saved_image",
               originalDataUrl,
               "single"
             );
 
-            // Restore the saved enhanced file for the After preview.
+            // Restore the backend-generated enhanced preview.
             state.currentImage.enhanced_url = enhancedDataUrl;
             state.currentImage.backend_image_id = image.image_id;
             state.currentImage.enhanced_width = image.width;
@@ -587,7 +698,7 @@
         });
       });
 
-      // Download the enhanced image from backend storage.
+      // Download the enhanced version from backend storage.
       grid.querySelectorAll("[data-download-id]").forEach((button) => {
         button.addEventListener("click", async () => {
           const image = backendHistoryItems.find(
@@ -624,7 +735,7 @@
         });
       });
 
-      // Delete the image from the backend.
+      // Delete the selected image from backend history and storage.
       grid.querySelectorAll("[data-del-id]").forEach((button) => {
         button.addEventListener("click", async () => {
           const imageId = button.dataset.delId;
@@ -691,7 +802,7 @@
   // ==========================================================
 
   /**
-   * Populate the profile form with available account information.
+   * Populate the profile form and statistics.
    */
   function loadProfile() {
     if (!state.user) return;
@@ -717,7 +828,7 @@
 
       <div class="kpi-mini">
         <strong>${userBatches.length}</strong>
-        <span>Local batches</span>
+        <span>Saved batches</span>
       </div>
     `;
   }
@@ -725,8 +836,8 @@
   /**
    * Save profile name through the authenticated backend.
    *
-   * The current backend PATCH /me route supports the name field.
-   * Bio and export preferences are currently local-only.
+   * Bio and export preferences remain local session properties
+   * because the current backend profile endpoint supports the name.
    */
   function initProfile() {
     $("profile-form").addEventListener("submit", async (event) => {
@@ -761,7 +872,7 @@
           };
         }
 
-        // Keep unsupported profile preferences in the browser session.
+        // Preserve profile preferences not currently stored by the API.
         state.user.bio = $("prof-bio").value.trim();
         state.user.default_format = $("prof-format").value;
         state.user.default_quality = Number($("prof-quality").value);
@@ -876,7 +987,11 @@
 
     if (state.user) {
       renderAppChrome();
+
+      // Both history sections retrieve their records from the backend.
       loadBatches();
+      loadHistory();
+      loadProfile();
     }
   }
 

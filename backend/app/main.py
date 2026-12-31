@@ -29,7 +29,7 @@ from app.core.database import (
 from app.api.auth import router as auth_router
 from app.api.users import router as users_router
 from app.api.images import router as images_router
-
+from app.api.batches import router as batches_router
 
 # Resolve paths from this file rather than relying on the terminal's
 # current working directory. This keeps frontend serving reliable.
@@ -81,6 +81,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(images_router)
+app.include_router(batches_router)
 
 # Serve CSS, JavaScript, and other frontend assets from /static.
 if FRONTEND_STATIC_DIR.is_dir():
